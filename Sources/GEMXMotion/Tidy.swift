@@ -17,6 +17,10 @@ public enum Tidy {
         /// The camera's tilt, degrees below level.
         public var tilt: Double
 
+        public init(turns: [[Mat3]], hips: [Vec3], tPose: [Vec3], stray: Double, usedOwnDistance: Bool, tilt: Double) {
+            self.turns = turns; self.hips = hips; self.tPose = tPose; self.stray = stray; self.usedOwnDistance = usedOwnDistance; self.tilt = tilt
+        }
+
         /// Where the 77 joints are in the room in one frame.
         public func places(_ t: Int) -> [Vec3] { Tidy.places(turns[t], tPose).map { $0 + hips[t] } }
     }

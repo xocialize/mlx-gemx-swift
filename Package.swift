@@ -1,10 +1,10 @@
 // swift-tools-version: 6.2
 import PackageDescription
 
-// mlx-gemx-swift — NVIDIA GEM-X (NVlabs/GEM-X @ 4aef145) video to body motion, on MLX. Steps 2 to 4 of the port plan
-// (AB-P-0022): from a video file to moving joints. The clip writer comes later.
+// mlx-gemx-swift — NVIDIA GEM-X (NVlabs/GEM-X @ 4aef145) video to body motion, on MLX. Steps 2 to 5 of the port plan
+// (AB-P-0022): from a video file to a .vrma clip.
 //   • GEMXMotion — plain Swift, no MLX, 64-bit: observations, decoding, the skeleton of a build, the way through the
-//     room, the foot step (contacts + inverse kinematics) and step 1's rules (smoothing, path, height)
+//     room, the foot step (contacts + inverse kinematics) step 1's rules (smoothing, path, height), and the .vrma clip
 //   • GEMXNetwork — the 12-layer motion model on MLX
 //   • GEMXImages — the 2D-point model and the pose model on MLX: DINOv3 ViT-H/16+ twice, each with its own small head
 //   • GEMXVideo — a video file on a 30-a-second timeline, the person found (Apple's Vision) and followed, the cut-outs, and all of it joined

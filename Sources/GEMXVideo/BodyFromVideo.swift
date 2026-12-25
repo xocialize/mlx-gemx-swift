@@ -22,6 +22,8 @@ public struct BodyFromVideo: Sendable {
 
     public struct Result: Sendable {
         public var person: Person, seen: [Int: [Double]], lens: Lens, features: [Float], contacts: [[Double]], clip: Tidy.Clip
+        /// The same as a clip for other programs (.vrma).
+        public var motion: MotionClip { MotionClip(clip, contacts: contacts) }
     }
     public struct Job {
         public let name: String, video: any Pictures, seen: [Int: [Double]], lens: Lens

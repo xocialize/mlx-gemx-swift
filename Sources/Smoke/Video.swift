@@ -4,6 +4,7 @@ import Foundation
 import GEMXMotion
 import GEMXVideo
 import TorchCheckpoint
+import simd
 
 let step4 = root.deletingLastPathComponent().appending(path: "step4")
 
@@ -87,5 +88,20 @@ func fromRaw() throws {
     for (folder, jobs) in args.contains("boxes") ? [(args.last!, given)] : [("raw-boxes", given), ("raw-follow", followed)] {
         let to = step4.appending(path: folder); try FileManager.default.createDirectory(at: to, withIntermediateDirectories: true)
         for (j, r) in zip(jobs, try run(jobs, report: { print($0) })) { try r.write(to: to.appending(path: j.name + ".safetensors")) }
+    }
+}
+
+/// clip FOLDER OUT: the clips (.vrma, .contacts.json) of a folder of gemx's numbers (.safetensors), without the models. Tools/clip_check.py sets them against the Python converter's.
+func writeClips(_ from: URL, _ to: URL) throws {
+    try FileManager.default.createDirectory(at: to, withIntermediateDirectories: true)
+    for f in try FileManager.default.contentsOfDirectory(at: from, includingPropertiesForKeys: nil).filter({ $0.pathExtension == "safetensors" }).sorted(by: { $0.path < $1.path }) {
+        let file = try SafetensorsReader(url: f), name = f.deletingPathExtension().lastPathComponent
+        func numbers(_ n: String) throws -> [Double] { try file.bytes(n).withUnsafeBytes { p in (0 ..< p.count / 8).map { p.loadUnaligned(fromByteOffset: 8 * $0, as: Double.self) } } }
+        func points(_ v: ArraySlice<Double>) -> [Vec3] { stride(from: v.startIndex, to: v.endIndex, by: 3).map { Vec3(v[$0], v[$0 + 1], v[$0 + 2]) } }
+        let hips = points(try numbers("hips")[...]), rows = points(try numbers("turns")[...]), w = Joints.count, logits = try numbers("contacts")
+        let turns = hips.indices.map { t in (0 ..< w).map { j in let o = 3 * (t * w + j); return Mat3(rows: [rows[o], rows[o + 1], rows[o + 2]]) } }
+        let clip = Tidy.Clip(turns: turns, hips: hips, tPose: points(try numbers("tpose")[...]), stray: 0, usedOwnDistance: true, tilt: 0)
+        let m = MotionClip(clip, contacts: hips.indices.map { Array(logits[6 * $0 ..< 6 * $0 + 6]) })
+        try m.vrma(name: name).write(to: to.appending(path: name + ".vrma")); try m.contactsFile().write(to: to.appending(path: name + ".contacts.json"))
     }
 }

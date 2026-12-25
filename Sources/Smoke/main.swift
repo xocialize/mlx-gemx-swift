@@ -9,6 +9,7 @@
 //   parts            each part fed NVIDIA's own input        eight     step 1's eight frames, from cut-out to points and features
 //   clips            six whole clips, through to the joints flips     how many points move when the cut-outs are moved by 1e-7
 //   video            step 4's parts: cut-outs, squares, the frame somebody is found in (results from Tools/video_ref.py, in step4)
+//   clip FOLDER OUT  the .vrma clips of a folder of gemx's numbers, for Tools/clip_check.py
 import Foundation
 import GEMXConvert
 import GEMXImages
@@ -103,6 +104,7 @@ func theirs(_ r: Ref) throws -> Skeleton { Skeleton(offsets: Array(try r.points(
 if mode == "video" { try await videoParts(); finish() }
 if mode == "odd" { try await oddFiles(); finish() }
 if mode == "raw" { try fromRaw(); finish() }
+if mode == "clip" { let p = Array(args.dropFirst()); guard p.count == 2 else { print("clip FOLDER OUT"); exit(2) }; try writeClips(URL(fileURLWithPath: p[0]), URL(fileURLWithPath: p[1])); finish() }
 if ["stages", "parts", "eight", "clips", "flips"].contains(mode) { try images(mode); finish() }
 
 if mode == "skeleton" || mode == "all" {

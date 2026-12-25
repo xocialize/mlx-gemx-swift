@@ -1,14 +1,14 @@
 # mlx-gemx-swift
 
-NVIDIA [GEM-X](https://github.com/NVlabs/GEM-X) (video of a person to body motion) in Swift on MLX. So far this is **steps 2 to 4 of the port plan** (bridge
-AB-P-0022): from a video file to the motion of 77 joints, on the command line (`gemx`). Writing a `.vrma` clip and the engine package are not here yet.
+NVIDIA [GEM-X](https://github.com/NVlabs/GEM-X) (video of a person to body motion) in Swift on MLX. So far this is **steps 2 to 5 of the port plan** (bridge
+AB-P-0022): from a video file to a `.vrma` clip that VRM programs play, on the command line (`gemx`). The engine package is not here yet.
 
 Local and unpublished, with no remote: who owns the port, and the terms of the model weights, are still open. **The code is Apache-2.0,** the most open licence it can have, since most of it is translated from Apache-2.0 code (NOTICE).
 `Sources/TorchCheckpoint` is wholly our own and may also be used under MIT. The weights are not part of this package and keep NVIDIA's and Meta's terms.
 
 | Target | What it does |
 |---|---|
-| `GEMXMotion` | Plain Swift in 64-bit floats, no MLX: conditions, decoding, a build's skeleton, the way through the room, the foot step, and step 1's rules (`Tidy`) |
+| `GEMXMotion` | Plain Swift in 64-bit floats, no MLX: conditions, decoding, a build's skeleton, the way through the room, the foot step, step 1's rules (`Tidy`), and the clip (`MotionClip`) |
 | `GEMXImages` | The two image models. 2D points: DINOv3 ViT-H/16+ and two upsampling layers, 77 maps. Pose features: the same architecture with other weights and a six-layer decoder, 1024 numbers |
 | `GEMXNetwork` | The motion model: 12 layers, 512 wide |
 | `GEMXVideo` | Reads a video on a timeline of 30 pictures a second, finds the largest person (Apple's Vision) and follows them by their own points, makes the cut-outs, and joins all of it |
@@ -149,6 +149,36 @@ Ten real clips: joints 0.2 to 1.5 cm from step 1's Python, 0.55 on average. The 
 Speed, with the graphics card to itself, in 32 bits: a minute of 1080 x 1920 video takes 196 s, all told, so 3.3 s for a second of video: 66 ms a frame for the 2D points (one frame at a time, since each square comes from the
 frame before), 40 ms for the pose features, and next to nothing for the rest. A five-second clip takes 17 s. Memory peaks at 6.6 GB, the same for both, since one image model is loaded at a time and a video is never held whole.
 
+## Step 5: the clip
+
+`MotionClip` writes VRM Animation 1.0: 22 bones resting in the T-pose, a key for every frame, 30 a second. Only the hips move; the rest turn. The floor is at 0, the clip starts over the origin, and the hips rest at this
+person's own height, from which a player works out how far to move a character of another size. Fingers, eyes and jaw are left out, so a program keeps its own. Beside it goes `<film>.contacts.json`: for each frame, how sure
+GEM-X is that each foot, the toes and each hand stay where they are until the next frame (0 to 1).
+
+Set against the Python converter (our own `kimodo-to-vrma`), from the same Swift motion: the 14 films, the ten real clips and the five of 45 seconds, 9,658 frames. The limits were written down before any Swift clip.
+`Tools/clip_check.py` reads both files with a reader that shares nothing with either writer; `Tools/clip_three.mjs` plays them on an avatar in three-vrm.
+
+| Worst over all bones and frames | Limit | Result |
+|---|---|---|
+| Bones against Python's clip | 0.1 mm, 0.01° | 0, 0: the stored numbers are the same in all 29 |
+| 21 of the 22 bones against GEM-X's own joints | 0.1 mm | 0.003 mm |
+| **The head** against GEM-X's own | 0.1 mm | **7.5 mm** in the worst frame, 0.2 to 3.4 on average in a clip (**missed**); Python's clip is the same |
+| Every bone by exactly 180° about six axes, alone and carrying the rest | 0.001°, 0.1 mm | met, in the unit tests, on a real person's skeleton and in three-vrm |
+| In three-vrm 3.7.0, on Spec: bones against Python's clip; turns against `gemx`'s numbers | 0.1 mm, 0.01° | 0; 0.00001°. No warnings |
+| VRM Animation's schemas; fingers, eyes, jaw | valid; none | valid; none |
+| Contacts against GEM-X's output | the four decimals written | met |
+| The 14 films scored again from these files | step 4's, to 0.01 cm | the same: 5.23 and 5.60, on the copies 5.36 and 5.72 |
+
+**Why the head misses:** SOMA has two neck joints and VRM has one neck bone. The bone points exactly at the head and the head keeps its own turn, but a neck that bends in the middle gets shorter and one bone can't.
+No `.vrma` can do better without moving a bone other than the hips, which the format forbids.
+
+In the Animation Studio's page (built 2026-12-24) four clips opened and played, one of 45 seconds. It puts a foot up to 83 mm into the floor in the sitting film: the character's legs aren't the person's, and the studio corrects that for `.bvh` and `.fbx` only.
+An avatar without an upper chest (such as the sample Seed-san) loses that bone's part of the lean in three-vrm, whoever wrote the clip.
+
+The checks notice mistakes: neighbouring keys on opposite sides, the old way of taking signs at a half turn, the numbers of a turn in the wrong order, and a neck that ignores its second joint each fail a unit test; an arm 0.02° off and contacts one frame late fail `clip_check.py`.
+
+**Who made it:** the file says it is AI-generated and names the model (`asset.extras.mes`, as MES's Mesh profile does). It has places for a licence, a notice and an attribution (`MotionClip.Credit`), and `gemx` leaves them empty: the terms of the weights aren't settled.
+
 ## Running it
 
 ```bash
@@ -156,8 +186,8 @@ swift build -c release --product gemx
 .build/release/gemx --weights FOLDER --out FOLDER film.mp4 ...      # --fov 35 if the lens is known
 ```
 
-`FOLDER` for the weights holds `points`, `pose`, `motion` and `skeleton` (`.safetensors`), as made below. One `.safetensors` a film comes out: each joint's turn, the hips, the resting skeleton, the
-joints' places, and the 2D points and squares they came from (see `Result.write`).
+`FOLDER` for the weights holds `points`, `pose`, `motion` and `skeleton` (`.safetensors`), as made below. `film.vrma` and `film.contacts.json` come out. With `--numbers` also `film.safetensors`: each of the 77 joints' turns, the hips,
+the resting skeleton, the joints' places, and the 2D points and squares they came from (see `Result.write`). Step 4's scripts and the clip check read that one.
 
 ## Running the checks
 
@@ -165,6 +195,7 @@ joints' places, and the 2D points and squares they came from (see `Result.write`
 swift build -c release --product gemx-smoke && .build/release/gemx-smoke convert && .build/release/gemx-smoke all
 .build/release/gemx-smoke convert-images && .build/release/gemx-smoke parts
 .build/release/gemx-smoke video && .build/release/gemx-smoke odd            # step 4's parts; odd needs ffmpeg
+.build/release/gemx-smoke clip NUMBERS SWIFT && python Tools/clip_check.py NUMBERS SWIFT PYTHON            # step 5; reports the head as MISSED
 .build/release/gemx-smoke eight; .build/release/gemx-smoke clips; .build/release/gemx-smoke flips   # the first two report the missed limits as FAIL
 ```
 
