@@ -104,7 +104,7 @@ def flips():
         g = torch.Generator().manual_seed(seed); moved = sure = 0; per = {}
         for n, r in R.items():
             x, box, ref = r['crop77'], r['bbx_xys'][0], r['points77']; x = x * (1 + 1e-7 * torch.randn(x.shape, generator=g)); p = torch.cat([N.decode_native77_heatmaps(both(m(torch.cat((y, y.flip(-1))).to('mps'))), b) for y, b in zip(x.split(BATCH), box.split(BATCH))])
-            d = ((p - ref)[..., :2].norm(dim=-1) > .1) & (ref[..., 2] > .5); per[n] = int(d.sum()); moved += per[n]; sure += int((ref[..., 2] > .5).sum())
+            d = ((p - ref)[..., :2].norm(dim=-1) > .1) & (ref[..., 2] > .5); per[n] = int(d.sum()); put(S / f'tries/{n}.{seed}.safetensors', {'points77': p}); moved += per[n]; sure += int((ref[..., 2] > .5).sum())
         print(f'try {seed}: {moved} of {sure} sure points moved', per, flush=True)
 
 a = sys.argv[1:]

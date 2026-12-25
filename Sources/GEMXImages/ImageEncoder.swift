@@ -7,7 +7,7 @@ import MLXNN
 // layers, 1280 wide, 20 heads, a gated MLP, 4 extra tokens. The last layer's picture tokens after one final norm.
 //
 // The rotary periods are the rounded ones saved in the checkpoint (1.3359375, 1.78125, ...), not powers of 100. Queries,
-// keys and values have no bias here: it is zero in both checkpoints, and the converter refuses a file where it isn't.
+// keys and values have no bias here: it is zero in both checkpoints, and the converter refuses a file where it would count.
 
 /// How the positions are worked out.
 public enum Rotary: Sendable {

@@ -62,6 +62,9 @@ the graphics card. The reference is NVIDIA's code on the CPU. The last column is
 | Joints before the foot step | 1 mm | 6.6 mm: **missed** | 6.6 mm |
 | Joints after step 1's rules | 1 mm | 6.3 mm: **missed** | 6.3 mm |
 | The same, average over all frames | | 0.21 mm | 0.15 mm |
+| Joints with Swift's pose features and NVIDIA's 2D points | 1 mm | 0.002 mm: met | |
+
+So the flipped points alone make the 6.6 mm: with Swift's 2D points and NVIDIA's pose features it is 6.6 mm again.
 
 **Why no port can meet the missed ones.** The 2D-point model was trained with its positions, queries and keys rounded to 16 bits in every layer. A number that lands on the other
 side of a rounding step changes by 0.4 to 0.8 %, and 32 layers build on it. Moving the input of NVIDIA's own encoder by one part in ten million moves its output by 31e-4 to 68e-4. The pose
@@ -79,17 +82,22 @@ more (at most 8.8 px here).
 | Points read from NVIDIA's own maps | 0 px | 0 |
 
 The checks notice mistakes. Exact periods instead of the saved ones, the other model's norm constant, the first five tokens left unrounded, and an approximate GELU in the pose decoder each
-fail a limit in `parts`; with left and right not swapped in the mirror image, 375 of the 616 points in `eight` move. Because `clips` can't meet the plan's limits, it also checks that the port
-is at most 1.5 times as far from NVIDIA's CPU as NVIDIA's graphics card is. I added that limit after seeing the results.
+fail a limit in `parts`; left and right not swapped in the mirror image fails six limits in `clips` that pass or are far closer without it. Because `clips` can't meet the plan's limits, it also checks that the port
+is at most 1.5 times as far from NVIDIA's CPU as NVIDIA's graphics card is. I added that limit after seeing the results. It compares the worst value over all six clips, and for the joints both come from `getup`, so a fault that adds less than
+about 3 mm to another clip would pass it: `sit` alone is at 4.2 times, and the average at 1.4. The parts are the sharper check.
 
 Which points flip is chance, so the count varies. With the cut-outs moved by one part in ten million, three tries each: 58, 56 and 52 in Swift, 60, 63 and 59 in NVIDIA's code on the
-graphics card (`gemx-smoke flips`, `images_ref.py flips`). In single clips the joints scatter too: in `sit` Swift is 2.4 mm off and NVIDIA 0.6, in `walk` 1.7 and 1.8.
+graphics card (`gemx-smoke flips`, `images_ref.py flips`). Over those tries the joints are
+off by 0.18 mm on average in Swift and 0.17 in NVIDIA's code. Single clips scatter more: `getup` is at 0.5 to 6.6 mm in Swift and 1.1 to 6.6 in NVIDIA's code. **One clip leans to one side:** `sit` came out at 2.4 to 2.5 mm in three of
+four Swift runs and 0.6 in the fourth, but at 0.5 to 0.6 in all four of NVIDIA's. The same Swift code gives both answers, so it is a near-level map again, but I can't say the odds are the same on both sides.
+
+On the CPU, `eight --cpu` gives 0 of 616 points flipped and the 2D-point encoder 57e-4 off.
 
 Speed: 55 ms a frame for the 2D points and 38 ms for the pose features, in 32 bits, four frames at a time, with the graphics card to itself: 2.8 s for a second of video. 16-bit weights are not in
 Swift yet. GPU memory was 9.0 GB at most, with both models and the reference results loaded.
 
 **A silent trap:** the rotary periods are the rounded ones saved in the file (1.3359375, 1.78125, ...), not powers of 100. (The bias of the queries, keys and values is zero in both
-files, so the port has none, and the converter refuses a file where it isn't.)
+files, so the port has none, and the converter refuses a file where it would count.)
 
 Left out: NVIDIA's pose model also gives a pose, a build and a camera for each frame. The motion model only reads the 1024 numbers they are made from.
 
@@ -97,7 +105,8 @@ Left out: NVIDIA's pose model also gives a pose, a build and a camera for each f
 
 ```bash
 swift build -c release --product gemx-smoke && .build/release/gemx-smoke convert && .build/release/gemx-smoke all
-.build/release/gemx-smoke convert-images && .build/release/gemx-smoke parts && .build/release/gemx-smoke eight && .build/release/gemx-smoke clips
+.build/release/gemx-smoke convert-images && .build/release/gemx-smoke parts
+.build/release/gemx-smoke eight; .build/release/gemx-smoke clips; .build/release/gemx-smoke flips   # the first two report the missed limits as FAIL
 ```
 
 The reference results are in the trial folder (`GEM-X-trial/step2`, or `$GEMX_REF`), made with the trial's Python by `Tools/dump.py`, `skeleton_table.py`

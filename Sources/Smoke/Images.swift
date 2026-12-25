@@ -98,6 +98,7 @@ func parts(_ points: PointsModel, _ pose: PoseModel) throws {
 
 /// The same as images_ref.py's flips: sure points that move when the cut-outs are moved by 1e-7 of themselves, three tries
 func flips(_ points: PointsModel) throws {
+    let model = try Device.withDefaultDevice(.cpu) { try MotionModel(file: weights) }
     for seed in 1 ... 3 {
         var all = PointsOff([], []), each: [String] = []; var key = MLXRandom.key(UInt64(seed))
         for n in ["getup", "kick", "sit", "walk", "pickup", "r69"] {
@@ -105,9 +106,13 @@ func flips(_ points: PointsModel) throws {
             let (a, b) = MLXRandom.split(key: key); key = a
             let y = x * (1 + 1e-7 * MLXRandom.normal(x.shape, key: b)); eval(y)
             for s in stride(from: 0, to: p.frames, by: 4) { let e = min(s + 4, p.frames); mine += points.points(y[s ..< e], boxes: Array(box[3 * s ..< 3 * e])) }
-            let o = PointsOff(mine, try p.floats("points77")); all = all + o; each.append("\(n) \(o.farSure)")
+            let o = PointsOff(mine, try p.floats("points77")); all = all + o
+            // the joints these points give, with NVIDIA's own pose features; beside it the same for NVIDIA's try with this number
+            let token = try Ref("../step3/clips/\(n).pose").floats("pose_token"), right = try joints(p, points: try p.floats("points77"), features: token, model), ours = try joints(p, points: mine, features: token, model)
+            let theirs = try joints(p, points: try Ref("../step3/tries/\(n).\(seed)").floats("points77"), features: token, model)
+            each.append(String(format: "%@ %d (joints %.2f mm at worst, %.2f on average; NVIDIA %.2f, %.2f)", n, o.farSure, apart(ours.tidy, right.tidy), usual(ours.tidy, right.tidy), apart(theirs.tidy, right.tidy), usual(theirs.tidy, right.tidy)))
         }
-        print("try \(seed): \(all.farSure) of \(all.sure) sure points moved,", each.joined(separator: ", "))
+        print("try \(seed): \(all.farSure) of \(all.sure) sure points moved\n   ", each.joined(separator: "\n    "))
     }
 }
 
@@ -141,7 +146,7 @@ func apart(_ a: [Vec3], _ b: [Vec3]) -> Double { zip(a, b).map { 1000 * simd_dis
 
 func clips(_ points: PointsModel, _ pose: PoseModel) throws {
     let model = try Device.withDefaultDevice(.cpu) { try MotionModel(file: weights) }, batch = 4
-    var ours = PointsOff([], []), nvidia = ours, encoders = [0.0, 0], floors = [0.0, 0], tokens = [0.0, 0], raw = [0.0, 0], tidy = [0.0, 0], paths = 0, decoding = 0.0, seconds = [0.0, 0], frames = 0, average = [0.0, 0]
+    var ours = PointsOff([], []), nvidia = ours, encoders = [0.0, 0], floors = [0.0, 0], tokens = [0.0, 0], raw = [0.0, 0], tidy = [0.0, 0], paths = 0, decoding = 0.0, seconds = [0.0, 0], frames = 0, average = [0.0, 0], alone = [0.0, 0]
     for n in ["getup", "kick", "sit", "walk", "pickup", "r69"] {
         let p = try Ref("../step3/clips/\(n).points"), q = try Ref("../step3/clips/\(n).pose"), fp = try Ref("../step3/floor/\(n).points"), fq = try Ref("../step3/floor/\(n).pose"), box = try p.floats("bbx_xys"), k = try p.floats("K_fullimg")
         let x = try p.array("crop77"), z = try q.array("crop_pose"), place = Conditions(frames: p.frames, features: [], points: [], boxes: box, lens: Lens(focal: k[0], x: k[2], y: k[5])).placement(), theirs = try p.floats("points77")
@@ -163,6 +168,8 @@ func clips(_ points: PointsModel, _ pose: PoseModel) throws {
         let rt = try q.floats("pose_token"), ft = try fq.floats("pose_token"), fpts = try fp.floats("points77")
         func worstToken(_ a: [Float]) -> Double { (0 ..< p.frames).map { f in let u = a[1024 * f ..< 1024 * f + 1024], v = rt[1024 * f ..< 1024 * f + 1024]; return Double(sqrt(zip(u, v).map { ($0 - $1) * ($0 - $1) }.reduce(0, +) / v.map { $0 * $0 }.reduce(0, +))) }.max()! }
         let a = try joints(p, points: mine, features: token, model), b = try joints(p, points: theirs, features: rt, model), c = try joints(p, points: fpts, features: ft, model)
+        let onlyToken = try joints(p, points: theirs, features: token, model), onlyPoints = try joints(p, points: mine, features: rt, model)
+        alone = [max(alone[0], apart(onlyToken.raw, b.raw), apart(onlyToken.tidy, b.tidy)), max(alone[1], apart(onlyPoints.raw, b.raw), apart(onlyPoints.tidy, b.tidy))]
         let o = PointsOff(mine, theirs), w = PointsOff(fpts, theirs), rows = [apart(a.raw, b.raw), apart(c.raw, b.raw)], ends = [apart(a.tidy, b.tidy), apart(c.tidy, b.tidy)], tk = [worstToken(token), worstToken(ft)]
         average[0] += Double(p.frames) * usual(a.tidy, b.tidy); average[1] += Double(p.frames) * usual(c.tidy, b.tidy)
         ours = ours + o; nvidia = nvidia + w; encoders = zip(encoders, enc).map(max); floors = zip(floors, floor).map(max); tokens = zip(tokens, tk).map(max); raw = zip(raw, rows).map(max); tidy = zip(tidy, ends).map(max); paths += a.ownDistance != b.ownDistance ? 1 : 0
@@ -173,6 +180,8 @@ func clips(_ points: PointsModel, _ pose: PoseModel) throws {
     check("clips, points from NVIDIA's own maps", decoding, 0, "px"); check("clips, 2D-point encoder", encoders[0], 1e-4, "relative"); check("clips, pose encoder", encoders[1], 1e-4, "relative")
     check("clips, points that didn't move", ours.near, 0.1, "px"); check("clips, sure points that moved", 1000 * Double(ours.farSure) / Double(ours.sure), 1, "in 1,000")
     check("clips, joints before the foot step", raw[0], 1, "mm"); check("clips, joints after step 1's rules", tidy[0], 1, "mm"); check("clips, path choices that differ", Double(paths), 0, "of 6")
+    check("clips, joints with Swift's pose features and NVIDIA's 2D points", alone[0], 1, "mm")
+    print(String(format: "      joints with Swift's 2D points and NVIDIA's pose features: %.3f mm", alone[1]))
     // not the plan's: a limit the port can meet, so that a mistake shows
     func scatter(_ what: String, _ a: Double, _ b: Double) { check("clips, \(what), against NVIDIA's own scatter", a / b, 1.5, "times") }
     scatter("2D-point encoder", encoders[0], floors[0]); scatter("pose encoder", encoders[1], floors[1]); scatter("sure points that moved", Double(ours.farSure), Double(nvidia.farSure))
