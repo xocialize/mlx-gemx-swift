@@ -1,6 +1,6 @@
 # mlx-gemx-swift
 
-NVIDIA [GEM-X](https://github.com/NVlabs/GEM-X) (video of a person to body motion) in Swift on MLX. So far this is **steps 2 to 7 of the port plan** (bridge
+NVIDIA [GEM-X](https://github.com/NVlabs/GEM-X) (video of a person to body motion) in Swift on MLX. So far this is **steps 2 to 8 of the port plan** (bridge
 AB-P-0022): from a video file to a `.vrma` clip that VRM programs play, on the command line (`gemx`) and as an MLXEngine package (`MLXGEMX`). The package answers the engine's `motionCapture` capability (contract 1.72.0, mlx-engine-swift 0.88.0, which isn't released yet: see step 7).
 
 Local and unpublished, with no remote: who owns the port, and the terms of the model weights, are still open. **The code is Apache-2.0,** the most open licence it can have, since most of it is translated from Apache-2.0 code (NOTICE).
@@ -143,8 +143,9 @@ A video longer than 60 seconds, one with nobody in it, and a file that isn't a v
 
 - A dancer, a boxer, and somebody walking away until they are small: the two boxes overlap in every frame where Apple's detector sees anybody. In the third that is only the first 715 or so of 1,310 frames; in the pictures the following still has them at the end.
 - A breakdancer who walks into an empty street and out again: followed through the floor work; in two of 1,180 frames the boxes don't touch. 129 frames at the two empty ends are said to be doubtful.
-- **An edited video with cuts: the person is lost.** The following begins in the last shot. It is off the person in 965 frames, all of them among the 1,189 of 1,359 that are said to be doubtful. Nobody is looked for again once lost.
-  *Corrected in step 6:* that every such frame is flagged was luck. In 16 bits the following happens to find somebody again after most cuts (159 doubtful), and in about 35 frames that is a bystander, followed with confidence and **not flagged**.
+- **A skateboarder filmed with a hand-held wide lens: the person is lost.** The following begins near the end. It is off the person in 965 frames, all of them among the 1,189 of 1,359 that are said to be doubtful. Nobody is looked for again once lost.
+  *Corrected in step 6:* that every such frame is flagged was luck. In 16 bits the following happens to find somebody again most times (159 doubtful), and in about 35 frames that is a bystander, followed with confidence and **not flagged**.
+  *Corrected in step 8:* this video was called "edited, with cuts" here until then. **It has none:** it is one shot. The camera whirls and the person is small, and that is what loses them.
 
 Ten real clips (the re-encoded copies): joints 0.2 to 1.5 cm from step 1's Python, 0.55 on average. The largest are the two where Python had read the camera's turns and this takes it as still (1.5 and 1.1).
 
@@ -213,7 +214,7 @@ NVIDIA's files stay beside the conversion: 10.8 GB together, of which 3.7 are us
 ### Step 7: on the engine's own capability
 
 `MLXGEMX` answers `motionCapture` (contract 1.72.0; bridge AB-A-0439), with everything typed: the span (`start`, `end`), whom to follow (`subject`), the camera, the lens, the gaps, others in view, and nobody found as an answer rather than an error.
-It declares: 60 seconds at most, a still camera, a subject, a field of view, contacts, a path through the room, the same answer every time; no fingers, and it doesn't look for cuts.
+It declares: 60 seconds at most, a still camera, a subject, a field of view, contacts, a path through the room, the same answer every time; no fingers. (Since step 8 it notices cuts too.)
 
 | Check, through a real engine (`gemx-smoke engine`) | Result |
 |---|---|
@@ -228,6 +229,27 @@ It declares: 60 seconds at most, a still camera, a subject, a field of view, con
 **Whoever stands still in a video whose camera moves still travels**: the bystander in r28 goes 3.9 m, since the camera counts as standing still. It is so for everybody it follows, and shows most on somebody who stands.
 
 **Building before 0.88.0 is released:** require `from: "0.87.0"`, run `swift package edit mlx-engine-swift --path <the local engine, branch motion-capture>`, then put `from: "0.88.0"` back.
+
+### Step 8: cuts, and a signed app
+
+**Hard cuts are noticed** (`GEMXVideo/Cuts.swift`): the clip is made as before, and `cutFound` says that there is more than one shot. Each picture is made small (48 blocks across the long side) and compared with the one before, letting parts of it move and the light change;
+a cut is a step that stands out from the steps around it and changes at least 40 % of the picture. Nothing starts afresh after a cut. Fades and dissolves aren't looked for.
+
+| Check | Limit | Result |
+|---|---|---|
+| 120 joins, in 24 videos made of pieces of stock clips | 98 in 100, within a frame | 118 (98.3 %) |
+| 114 stock clips, one shot each but two | none wrongly | 1 reported, rightly; one real jump cut missed |
+| 30 single shots: the 14 films, the ten real clips, the longer ones | none | none (the made minute has a real join, which is found) |
+| 69 stock videos not used before the rule was set | at most 1 in 50 clips wrongly | before the last condition 54 of 344 reports were wrong, 48 of them captions; with it, 12 of 293 |
+| Time | 2 % of a run | 0.7 % (0.3 ms a picture in 1080p) |
+
+The first two were used to set the rule, and the fourth to set its last condition (40 % of the picture), so **no untouched set is left** and the numbers flatter it. Among those 69 it missed about 13 clear cuts, ten of them between nearly black shots.
+The 12 wrong ones: seven captions in one video, a title fading, light leaks, and photos laid over each other. In the 54 of those videos that are one shot, nothing was reported.
+
+**The motion model runs in a signed app.** It used MLXNN's `silu` and `gelu`, which are compiled: on the processor MLX builds a library while running and loads it, and macOS refuses that under the hardened runtime. They are plain operations now. Every check of step 2 gives what it gave.
+A run from a terminal doesn't show this; the plugin's `scripts/check-plugin.sh` does.
+
+The Gaea plugin is `gaea-plugin-gem-x`, whose README has the checks through Gaea.
 
 ## Running it
 
@@ -245,6 +267,7 @@ the resting skeleton, the joints' places, and the 2D points and squares they cam
 swift build -c release --product gemx-smoke && .build/release/gemx-smoke convert && .build/release/gemx-smoke all
 .build/release/gemx-smoke convert-images && .build/release/gemx-smoke parts
 .build/release/gemx-smoke video && .build/release/gemx-smoke odd            # step 4's parts; odd needs ffmpeg
+.build/release/gemx-smoke cuts film.mp4 ...                                   # step 8: the cuts in each, and what finding them costs
 .build/release/gemx-smoke weights NVIDIA WEIGHTS                              # step 6: checked and converted, in 16 bits; --32 for 32
 .build/release/gemx-smoke engine --store MODELS --cancel --same GEMX film.mp4  # the package through a real engine; an empty MODELS fetches 7.1 GB from NVIDIA
 .build/release/gemx-smoke clip NUMBERS SWIFT && python Tools/clip_check.py NUMBERS SWIFT PYTHON            # step 5; reports the head as MISSED
@@ -257,7 +280,7 @@ and `rules_ref.py`, in that order, in `GEM-X-trial/step3` by `Tools/images_ref.p
 ## Limits
 
 - One person, the largest in any frame, and up to 60 seconds. Other frame rates are brought to 30 by leaving out or repeating pictures, as NVIDIA's code does.
-- A person who is lost (a cut, or walking out and back in) isn't looked for again. The frames are named, not repaired: the joints in them are made up. After a cut it may also follow somebody else, sure of itself, and then nothing is said.
+- A person who is lost (a cut, a whirling camera, or walking out and back in) isn't looked for again. The frames are named, not repaired: the joints in them are made up. It may also come to follow somebody else, sure of itself, and then nothing says so. A hard cut is reported, but the clip still runs across it.
 - Videos stored at a slant or with pixels that aren't square are refused.
 - `Tidy` is for a camera that stands still.
 - The skeleton tables (0.6 MB, from SOMA's Apache-2.0 body files) come with the package, made once by `Tools/skeleton_table.py`.
