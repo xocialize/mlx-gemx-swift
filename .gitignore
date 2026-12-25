@@ -1,0 +1,7 @@
+.build/
+.swiftpm/
+# weights, tables and reference results are made on this Mac by the converter and Tools/, never committed
+*.safetensors
+*.ckpt
+*.npz
+.DS_Store

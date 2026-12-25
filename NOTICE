@@ -1,0 +1,19 @@
+mlx-gemx-swift
+Copyright 2026 Xocialize LLC
+
+This is a translation to Swift, with changes, of parts of these projects, both licensed under the Apache License 2.0:
+
+  GEM-X (https://github.com/NVlabs/GEM-X @ 4aef145), Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES:
+    gem/motion/{network,frontend,codec,postprocess}, gem/common/camera.py, gem/common/geometry
+      -> Sources/GEMXNetwork, and Conditions, Decoder, FootStep, Rotation and Smoothing in Sources/GEMXMotion
+  SOMA-X (py-soma-x 0.3.3), Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES:
+    soma/geometry/{skeleton_transfer,transforms,align_vectors_warp,batched_skinning,rig_utils}.py
+      -> Sources/GEMXMotion/Skeleton.swift, which works from tables made out of SOMA's body files (Tools/skeleton_table.py)
+
+Main changes: the geometry runs in 64-bit instead of 32-bit floats; the skeleton is worked out from four small tables
+instead of a mesh; clips are 30 frames a second only.
+
+NVIDIA's weights and statistics are under NVIDIA's own terms and are not part of this repository, nor is anything made
+from them. The converter reads them on the user's Mac.
+
+Sources/TorchCheckpoint is our own code, copied from mlx-flito-swift @ 5fb796f.
