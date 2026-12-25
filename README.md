@@ -82,7 +82,7 @@ The checks notice mistakes. Exact periods instead of the saved ones, the other m
 fail a limit in `parts`; with left and right not swapped in the mirror image, 375 of the 616 points in `eight` move. Because `clips` can't meet the plan's limits, it also checks that the port
 is at most 1.5 times as far from NVIDIA's CPU as NVIDIA's graphics card is. I added that limit after seeing the results.
 
-Which points flip is chance, so the count varies. With the cut-outs moved by one part in ten million, three tries each: 58, 56 and 52 in Swift, 59, 63 and 60 in NVIDIA's code on the
+Which points flip is chance, so the count varies. With the cut-outs moved by one part in ten million, three tries each: 58, 56 and 52 in Swift, 60, 63 and 59 in NVIDIA's code on the
 graphics card (`gemx-smoke flips`, `images_ref.py flips`). In single clips the joints scatter too: in `sit` Swift is 2.4 mm off and NVIDIA 0.6, in `walk` 1.7 and 1.8.
 
 Speed: 55 ms a frame for the 2D points and 38 ms for the pose features, in 32 bits, four frames at a time, with the graphics card to itself: 2.8 s for a second of video. 16-bit weights are not in
