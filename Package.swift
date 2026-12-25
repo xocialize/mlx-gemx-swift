@@ -10,8 +10,7 @@ import PackageDescription
 //   • GEMXVideo — a video file on a 30-a-second timeline, the person found (Apple's Vision) and followed, the cut-outs, and all of it joined
 //   • gemx — that on the command line
 //   • GEMXConvert — NVIDIA's files → safetensors on the user's Mac, checked and in 16 bits, never mirrored
-//   • MLXGEMX — the MLXEngine package: fetches, converts, reports progress, can be cancelled. A stand-in on `videoAnalysis` until
-//     the engine has a capability for motion (step 7 of the plan)
+//   • MLXGEMX — the MLXEngine package, on `motionCapture` (contract 1.72.0): fetches, converts, reports progress, can be cancelled
 //   • TorchCheckpoint — reads `.ckpt` files as data; our own code (MIT or Apache-2.0), also in mlx-flito-swift
 //   • gemx-smoke — the parity gates against results of NVIDIA's own code (Tools/dump.py)
 let package = Package(
@@ -29,7 +28,7 @@ let package = Package(
     ],
     dependencies: [
         .package(url: "https://github.com/xocialize/mlx-swift", "0.33.2" ..< "0.34.0"),
-        .package(url: "https://github.com/xocialize/mlx-engine-swift", from: "0.87.0"),
+        .package(url: "https://github.com/xocialize/mlx-engine-swift", from: "0.88.0"),
     ],
     targets: [
         .target(name: "TorchCheckpoint", exclude: ["LICENSE-MIT"]),

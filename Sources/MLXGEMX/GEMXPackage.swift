@@ -12,9 +12,7 @@ public enum GEMXPackageError: Error, CustomStringConvertible {
     }
 }
 
-/// NVIDIA GEM-X for the engine: a video of one person, up to 60 seconds and filmed by a camera that stands still, to the motion of their body as a VRM Animation (`.vrma`). No fingers, no face.
-///
-/// **It answers `videoAnalysis` for now, and only to the prompt `motion.capture`** (`MotionCapture`): the engine has no capability for motion. It shouldn't be offered in an app before it does.
+/// NVIDIA GEM-X for the engine's `motionCapture`: a video of one person, up to 60 seconds of it and filmed by a camera that stands still, to the motion of their body as a VRM Animation (`.vrma`). No fingers, no face.
 ///
 /// One image model is in memory at a time: `load()` keeps only the small motion model, and a run reads each image model from disk and lets it go. Progress comes as four stages with their frames:
 /// reading and finding the person, 2D points, pose features (all `encode`), and the motion (`generate`). A cancelled task stops at the next frame.
@@ -47,48 +45,49 @@ public final class GEMXPackage: ModelPackage {
     public func run(_ request: any CapabilityRequest) async throws -> any CapabilityResponse {
         try Task.checkCancellation()
         guard let running else { throw PackageError.notLoaded }
-        guard let r = request as? VideoAnalysisRequest else { throw PackageError.unsupportedCapability(request.capability) }
-        let fov = try Self.fov(r)
-        let file = FileManager.default.temporaryDirectory.appending(path: "gemx-\(UUID().uuidString).\(r.video.format.rawValue)")
+        guard let r = request as? MotionCaptureRequest else { throw PackageError.unsupportedCapability(request.capability) }
+        try Self.check(r)
+        let file = FileManager.default.temporaryDirectory.appending(path: "gemx-\(UUID().uuidString).\(r.video.format.rawValue)"), start = r.start ?? 0
         try r.video.data.write(to: file); defer { try? FileManager.default.removeItem(at: file) }
         func tell(_ s: Stage, _ done: Int, _ of: Int) { RunProgress.report(s == .motion ? .generate : .encode, step: done, totalSteps: of, stage: s.rawValue, totalStages: Stage.allCases.count) }
-        var size = (0, 0)
+        func seconds(_ frames: Int) -> Double { start + Double(frames) / VideoFile.rate }
+        var read = 0
         do {
-            let job = try await BodyFromVideo.Job(file, across: fov) { tell(.reading, $0, $1); size = ($0, $1) }
-            let made = try running.body([job], small: running.small) { tell($0, $1, $2) }[0], m = made.motion
+            let job = try await BodyFromVideo.Job(file, from: start, to: r.end, point: r.subject.map { ($0.time ?? start, $0.x, $0.y) }, across: r.fieldOfViewDegrees) { tell(.reading, $0, $1); read = $0 }
+            // a clip has at least two moments
+            guard job.video.count > 1 else { throw PackageError.unsupportedRequestFeature("GEM-X: that is less than a fifteenth of a second of video") }
+            let made = try running.body([job], small: running.small) { tell($0, $1, $2) }[0], m = made.motion, n = job.video.count
             try Task.checkCancellation()
-            let lost = made.person.doubtful, out = MotionCapture.Result(vrma: try m.vrma(name: "motion"), contacts: try m.contactsFile(), frames: job.video.count, bones: MotionClip.bones.map(\.name), fov: job.lens.across, guessed: fov == nil,
-                                                                        warnings: lost.isEmpty ? [] : [.init(code: "person_lost", frames: MotionCapture.spans(lost))])
-            tell(.motion, job.video.count, job.video.count)
-            return try Self.answer(out)
+            let out = MotionCaptureResponse(
+                motion: Motion(data: try m.vrma(name: "motion"), fps: VideoFile.rate, frames: n, bones: MotionClip.bones.map(\.name)),
+                contacts: try JSONDecoder().decode(MotionContacts.self, from: try m.contactsFile()), span: .seconds(start, r.end ?? seconds(n)),
+                fieldOfViewDegrees: r.fieldOfViewDegrees ?? job.lens.across, fieldOfViewAssumed: r.fieldOfViewDegrees == nil,
+                lost: Self.spans(made.person.doubtful).map { .seconds(seconds($0[0]), min(seconds($0[1] + 1), r.end ?? .infinity)) }, severalPeople: job.several)
+            tell(.motion, n, n)
+            return out
         } catch Person.Problem.nobody {
-            return try Self.answer(.init(vrma: nil, contacts: nil, frames: size.0, bones: [], fov: fov, guessed: fov == nil, warnings: [.init(code: "person_not_found", frames: [])]))
+            return MotionCaptureResponse(motion: nil, span: .seconds(start, r.end ?? seconds(read)), fieldOfViewDegrees: r.fieldOfViewDegrees, fieldOfViewAssumed: false)
         } catch let p as VideoFile.Problem {
             throw PackageError.unsupportedRequestFeature("GEM-X: \(p)")
         }
     }
 
-    nonisolated static func answer(_ r: MotionCapture.Result) throws -> VideoAnalysisResponse {
-        let e = JSONEncoder(); e.outputFormatting = [.sortedKeys, .withoutEscapingSlashes]; return VideoAnalysisResponse(text: String(decoding: try e.encode(r), as: UTF8.self))
+    /// Runs of frames that follow one another, as first and last.
+    nonisolated static func spans(_ frames: [Int]) -> [[Int]] {
+        frames.reduce(into: []) { out, t in if let l = out.last, l[1] == t - 1 { out[out.count - 1][1] = t } else { out.append([t, t]) } }
     }
 
-    /// The camera's angle, after refusing what GEM-X can't do.
-    nonisolated static func fov(_ r: VideoAnalysisRequest) throws -> Double? {
+    /// Refuses what GEM-X can't do. The engine has refused most of it already; a package can also be driven without one.
+    nonisolated static func check(_ r: MotionCaptureRequest) throws {
         func no(_ s: String) -> PackageError { .unsupportedRequestFeature("GEM-X: " + s) }
-        guard r.prompt == MotionCapture.prompt else { throw no("it only turns a video into motion, for the prompt \"\(MotionCapture.prompt)\"; it can't answer questions about a video") }
+        if let why = controls.refusal(for: r) { throw no(why) }
         if let m = r.mode { throw no("it has no mode \"\(m.rawValue)\"") }
-        var fov: Double?
-        for (k, v) in r.metaData.sorted(by: { $0.key < $1.key }) {
-            switch (k, v) {
-            case (_, .null): continue
-            case ("fov_x_deg", .double(let d)) where d > 1 && d < 170: fov = d
-            case ("fov_x_deg", .int(let d)) where d > 1 && d < 170: fov = Double(d)
-            case ("fov_x_deg", _): throw no("fov_x_deg must be a number of degrees between 1 and 170")
-            default: throw no("it doesn't know \"\(k)\"; it takes fov_x_deg")
-            }
-        }
-        return fov
+        if let k = r.metaData.filter({ $0.value != .null }).keys.min() { throw no("it doesn't know \"\(k)\"") }
+        if let f = r.fieldOfViewDegrees, !(1 ... 170).contains(f) { throw no("fieldOfViewDegrees must be between 1 and 170") }
     }
+
+    /// What it can do. It doesn't notice cuts: after one it may follow somebody else.
+    public nonisolated static let controls = MotionCaptureControls(maxSeconds: Double(VideoFile.longest) / VideoFile.rate, cameras: [.still], subject: true, fieldOfView: true, fingers: false, contacts: true, worldPath: true, cuts: false, deterministic: true)
 }
 
 extension GEMXPackage {
@@ -106,7 +105,7 @@ extension GEMXPackage {
             provenance: Provenance(sourceRepo: Conversion.repo, revision: Conversion.revision, tier: 3),
             requirements: RequirementsManifest(footprints: footprints, requiredBackends: [.metalGPU], os: OSRequirement(minMacOS: SemanticVersion(major: 26, minor: 0, patch: 0)), chipFloor: nil, processEnvironment: ["MLX_ENABLE_TF32": "0"]),
             specialties: [],
-            surfaces: [VideoAnalysisContract.descriptor(name: "gem-x-motion-capture", summary: "NVIDIA GEM-X: the body motion of the one person in a video (up to 60 s, camera standing still) as a VRM Animation. Only for the prompt \"\(MotionCapture.prompt)\"; it doesn't describe videos. A stand-in until the engine has a capability for motion.")])
+            surfaces: [MotionCaptureContract.descriptor(name: "gem-x-motion-capture", summary: "NVIDIA GEM-X: the body motion of one person in a video (up to 60 s, camera standing still, one shot) as a VRM Animation. No fingers, no face.", controls: controls)])
     }
 
     /// Measured through MLXServeEngine on 2026-12-25 (`gemx-smoke engine`, M5 Max, release build, mlx-swift 0.33.2, mlx-engine-swift 0.87.0), each in a process of its own, the most memory the system ever counted for it:

@@ -1,7 +1,7 @@
 # mlx-gemx-swift
 
-NVIDIA [GEM-X](https://github.com/NVlabs/GEM-X) (video of a person to body motion) in Swift on MLX. So far this is **steps 2 to 6 of the port plan** (bridge
-AB-P-0022): from a video file to a `.vrma` clip that VRM programs play, on the command line (`gemx`) and as an MLXEngine package (`MLXGEMX`). The engine has no capability for motion yet, so the package stands in on `videoAnalysis`: see step 6.
+NVIDIA [GEM-X](https://github.com/NVlabs/GEM-X) (video of a person to body motion) in Swift on MLX. So far this is **steps 2 to 7 of the port plan** (bridge
+AB-P-0022): from a video file to a `.vrma` clip that VRM programs play, on the command line (`gemx`) and as an MLXEngine package (`MLXGEMX`). The package answers the engine's `motionCapture` capability (contract 1.72.0, mlx-engine-swift 0.88.0, which isn't released yet: see step 7).
 
 Local and unpublished, with no remote: who owns the port, and the terms of the model weights, are still open. **The code is Apache-2.0,** the most open licence it can have, since most of it is translated from Apache-2.0 code (NOTICE).
 `Sources/TorchCheckpoint` is wholly our own and may also be used under MIT. The weights are not part of this package and keep NVIDIA's and Meta's terms.
@@ -206,10 +206,28 @@ moves them somewhat more than that. Which of the two is nearer to the truth can'
 
 **What is in 16 bits:** the two image encoders. The small heads after them, and the motion model, stay in 32, as in step 1. Speed by part: 26 ms a frame for the 2D points (it was 66), 14 for the pose features (40).
 
-**What the engine can't do yet.** It has no capability for motion, so `MLXGEMX` answers `videoAnalysis`, to the prompt `motion.capture` and no other; the clip comes back inside the answer's text (`MotionCapture.Result`). So C1 (a capability the engine knows),
-C2 (its agreed inputs and outputs), C3 (files as the engine's own types) and C5 (`fov_x_deg` should be a proper field) can't pass before step 7. **Don't offer it in an app before then.** The rest of the list passes, by my own reading.
+**What was left at step 6** is step 7: then the engine had no capability for motion, so the package stood in on `videoAnalysis` and C1, C2, C3 and C5 couldn't pass.
 
-Also left for later: `start_s` and `end_s` from the draft operation, and its `several_people` warning. NVIDIA's files stay beside the conversion: 10.8 GB together, of which 3.7 are used.
+NVIDIA's files stay beside the conversion: 10.8 GB together, of which 3.7 are used.
+
+### Step 7: on the engine's own capability
+
+`MLXGEMX` answers `motionCapture` (contract 1.72.0; bridge AB-A-0439), with everything typed: the span (`start`, `end`), whom to follow (`subject`), the camera, the lens, the gaps, others in view, and nobody found as an answer rather than an error.
+It declares: 60 seconds at most, a still camera, a subject, a field of view, contacts, a path through the room, the same answer every time; no fingers, and it doesn't look for cuts.
+
+| Check, through a real engine (`gemx-smoke engine`) | Result |
+|---|---|
+| The 14 films with known motion | the clips and contacts are the ones step 6 gave: no number differs |
+| The ten real clips | pass; 1.3 to 1.4 s for each second, 3.75 GB at most; others in view noticed in the three that have them |
+| Part of a video (1 to 3 s) | 60 frames, 3.2 s |
+| A point on somebody else | follows them: in r28 the bystander by the wall and not the dancer, in r69 the one at the back. An empty corner finds nobody |
+| Nobody in the video | an answer without a motion, not an error |
+| Cancelled in each stage | stops within 0.08 s; the next run gives the same clip |
+| Refusals (ten: too long, past the end, a moving camera, a mode, not a video, …) | right |
+
+**Whoever stands still in a video whose camera moves still travels**: the bystander in r28 goes 3.9 m, since the camera counts as standing still. It is so for everybody it follows, and shows most on somebody who stands.
+
+**Building before 0.88.0 is released:** require `from: "0.87.0"`, run `swift package edit mlx-engine-swift --path <the local engine, branch motion-capture>`, then put `from: "0.88.0"` back.
 
 ## Running it
 

@@ -1,3 +1,4 @@
+import AVFoundation
 import CoreMedia
 import CoreVideo
 import Testing
@@ -55,4 +56,45 @@ private func at(_ p: CVPixelBuffer, _ x: Int, _ y: Int) -> [UInt8] {
     #expect(Square.round(points: p[...])[0] == 550)
     #expect(Square.round([0.0, 0, 300, 100], times: 1.5) == [150, 50, 600])  // wide: 4/3 of the width
     #expect(Square.smoothed([0, 0, 0, 0, 0, 5, 0, 0, 0]) == [0, 0, 1, 0, 0, 1, 0, 0, 1])
+}
+
+@Test func choosesWhomToFollow() {
+    // pictures of 100 x 100; somebody large on the left, somebody small on the right, who isn't seen in frame 10
+    let big = [0.0, 0, 50, 100], small = [70.0, 40, 90, 80], all = [8: [big, small], 9: [big, small], 10: [big], 11: [big, small], 40: [big, small]]
+    func at(_ t: Int, _ x: Double, _ y: Double) -> [Int: [Double]] { Person.chosen(all, at: .init(frame: t, x: x, y: y), width: 100, height: 100) }
+    #expect(Person.chosen(all, at: nil, width: 100, height: 100) == all.mapValues { $0[0] })
+    #expect(at(9, 0.8, 0.6) == [9: small] && at(9, 0.25, 0.5) == [9: big] && at(10, 0.8, 0.6) == [9: small])  // the nearest frame with somebody there, the earlier one first
+    #expect(at(9, 0.6, 0.6).isEmpty && at(25, 0.8, 0.6) == [11: small] && at(70, 0.25, 0.5).isEmpty)
+    // where two overlap, the one whose middle is nearer
+    #expect(Person.chosen([0: [[0, 0, 100, 100], [60, 0, 100, 100]]], at: .init(frame: 0, x: 0.8, y: 0.5), width: 100, height: 100) == [0: [60, 0, 100, 100]])
+    #expect(Person.several(all, frames: 60) && !Person.several(all, frames: 100) && !Person.several([1: [big, small], 2: [big, small]], frames: 5) && !Person.several([:], frames: 0))
+}
+
+@Test func readsAPartOfAVideoAsTheWholeHasIt() async throws {
+    // 40 pictures of 25 a second, each of one brightness: a part must have the pictures the whole timeline has there
+    let u = FileManager.default.temporaryDirectory.appending(path: "gemx-part-\(UUID().uuidString).mov"); defer { try? FileManager.default.removeItem(at: u) }
+    try await film(u, pictures: 40, rate: 25)
+    let whole = try await VideoFile(u); #expect(whole.count == 48)
+    for (from, to) in [(0.0, 0.5), (0.5, 1.0), (0.31, 1.2), (1.0, nil), (0.0, 1.6), (1.5, 1.64)] as [(Double, Double?)] {
+        var looked: [Int] = []; let part = try await VideoFile(u, from: from, to: to) { t, _ in looked.append(t) }, first = Int((from * 30).rounded())
+        #expect(part.count == min(Int((((to ?? 1.6) - from) * 30).rounded()), 48 - first), "\(from) \(String(describing: to)): \(part.count)")
+        let off = zip(part.times, whole.times[first...]).map { abs(($0 - $1).seconds) }.max()!; #expect(from * 30 == (from * 30).rounded() ? off < 1e-4 : off < 0.041, "\(from): \(off)")
+        #expect(looked.first == 0 && looked == looked.sorted() && looked.allSatisfy { $0 < part.count }, "\(from) \(String(describing: to)): \(looked) of \(part.count)")
+        var back: [Int] = []; try part.forward(0 ..< part.count) { t, _ in back.append(t) }; #expect(back == Array(0 ..< part.count))
+    }
+    for (from, to) in [(1.6, nil), (2.0, 3.0), (0.0, 1.7), (1.0, 1.0), (-1.0, nil)] as [(Double, Double?)] { await #expect(throws: VideoFile.Problem.self) { try await VideoFile(u, from: from, to: to) } }
+}
+
+/// A film of 64 x 48 whose pictures get brighter.
+private func film(_ u: URL, pictures: Int, rate: Int32) async throws {
+    let w = try AVAssetWriter(outputURL: u, fileType: .mov), i = AVAssetWriterInput(mediaType: .video, outputSettings: [AVVideoCodecKey: AVVideoCodecType.h264, AVVideoWidthKey: 64, AVVideoHeightKey: 48]); i.expectsMediaDataInRealTime = false
+    let a = AVAssetWriterInputPixelBufferAdaptor(assetWriterInput: i, sourcePixelBufferAttributes: [kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_32BGRA, kCVPixelBufferWidthKey as String: 64, kCVPixelBufferHeightKey as String: 48])
+    w.add(i); w.startWriting(); w.startSession(atSourceTime: .zero)
+    for n in 0 ..< pictures {
+        while !i.isReadyForMoreMediaData { try await Task.sleep(for: .milliseconds(2)) }
+        var p: CVPixelBuffer?; CVPixelBufferPoolCreatePixelBuffer(nil, a.pixelBufferPool!, &p); CVPixelBufferLockBaseAddress(p!, [])
+        memset(CVPixelBufferGetBaseAddress(p!)!, Int32(40 + 4 * n), CVPixelBufferGetDataSize(p!)); CVPixelBufferUnlockBaseAddress(p!, [])
+        a.append(p!, withPresentationTime: CMTime(value: CMTimeValue(n), timescale: rate))
+    }
+    i.markAsFinished(); w.endSession(atSourceTime: CMTime(value: CMTimeValue(pictures), timescale: rate)); await w.finishWriting()
 }

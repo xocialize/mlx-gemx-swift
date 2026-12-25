@@ -41,11 +41,18 @@ public struct BodyFromVideo: Sendable {
         public let name: String, video: any Pictures, seen: [Int: [Double]], lens: Lens
         /// The squares to use instead of finding and following somebody.
         public var boxes: [Float]?
-        public init(_ url: URL, upAndDown: Double? = nil, across: Double? = nil, boxes: [Float]? = nil, progress: (Int, Int) -> Void = { _, _ in }) async throws {
-            var seen: [Int: [Double]] = [:]
-            let video = try await VideoFile(url, progress: progress) { t, p in if boxes == nil { seen[t] = try Person.largest(in: p) } }
+        /// Others are in view.
+        public var several = false
+        /// - Parameters:
+        ///   - start, end: the part of the video to read, in seconds. Left out: all of it.
+        ///   - point: on the person to follow, with its time in seconds of the video. Left out: whoever is largest.
+        public init(_ url: URL, from start: Double = 0, to end: Double? = nil, point: (time: Double, x: Double, y: Double)? = nil, upAndDown: Double? = nil, across: Double? = nil, boxes: [Float]? = nil, progress: (Int, Int) -> Void = { _, _ in }) async throws {
+            var all: [Int: [[Double]]] = [:]
+            let video = try await VideoFile(url, from: start, to: end, progress: progress) { t, p in if boxes == nil { let e = try Person.everybody(in: p); all[t] = e.isEmpty ? nil : e } }
+            for t in video.times.indices.dropFirst() where video.times[t] == video.times[t - 1] { all[t] = all[t - 1] }  // the same picture shown again
+            several = Person.several(all, frames: video.count)
+            let seen = Person.chosen(all, at: point.map { Person.Point(frame: min(max(Int((($0.time - start) * VideoFile.rate).rounded()), 0), video.count - 1), x: $0.x, y: $0.y) }, width: Double(video.width), height: Double(video.height))
             if boxes == nil && seen.isEmpty { throw Person.Problem.nobody }
-            for t in video.times.indices.dropFirst() where video.times[t] == video.times[t - 1] { seen[t] = seen[t - 1] }  // the same picture shown again
             name = url.deletingPathExtension().lastPathComponent; self.seen = seen; self.boxes = boxes; self.video = video
             lens = Lens(width: video.width, height: video.height, upAndDown: upAndDown, across: across)
         }

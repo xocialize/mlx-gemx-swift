@@ -20,7 +20,7 @@ private let clip = Video(format: .mp4, data: Data(), durationSeconds: 10)
         try touch(f, Conversion.made)
         let weights = MaterializationConformance.check(freshConfiguration: GEMXConfiguration(), satisfiedConfiguration: GEMXConfiguration(converted: f)); #expect(weights.passed, "\(weights.summary)")
     }
-    let cancel = await CancellationConformance.checkRun(package: GEMXPackage(configuration: .init()), request: MotionCapture.request(clip)); #expect(cancel.passed, "\(cancel.summary)")
+    let cancel = await CancellationConformance.checkRun(package: GEMXPackage(configuration: .init()), request: MotionCaptureRequest(video: clip)); #expect(cancel.passed, "\(cancel.summary)")
     let often = CancellationConformance.checkCadence(manifest: GEMXPackage.manifest, posture: .cadence([.init(phase: .encode, unit: .frame, reportsRunProgress: true)])); #expect(often.passed, "\(often.summary)")
     let memory = FootprintConformance.check(manifest: GEMXPackage.manifest, configuration: GEMXConfiguration()); #expect(memory.passed, "\(memory.summary)")
 }
@@ -44,22 +44,26 @@ private let clip = Video(format: .mp4, data: Data(), durationSeconds: 10)
     }
 }
 
+@Test func saysWhatItCanDo() throws {
+    let s = try #require(GEMXPackage.manifest.surfaces.first), c = try #require(s.motionCaptureControls)
+    #expect(GEMXPackage.manifest.surfaces.count == 1 && s.capability == .motionCapture && s.controlsMatchCapability && c.declarationProblems.isEmpty)
+    #expect(c.maxSeconds == 60 && c.cameras == [.still] && c.subject && c.fieldOfView && c.contacts && c.worldPath && !c.fingers && !c.cuts)
+}
+
 @Test func refusesWhatItCantDo() throws {
-    func fov(_ m: MetaData, prompt: String = MotionCapture.prompt, mode: Mode? = nil) throws -> Double? { try GEMXPackage.fov(.init(video: clip, prompt: prompt, mode: mode, metaData: m)) }
-    #expect(try fov([:]) == nil && fov(["fov_x_deg": .int(60)]) == 60 && fov(["fov_x_deg": .double(60.5)]) == 60.5 && fov(["fov_x_deg": .null]) == nil)
-    for m: MetaData in [["fov_x_deg": .double(0)], ["fov_x_deg": .double(170)], ["fov_x_deg": .double(.nan)], ["fov_x_deg": .string("60")], ["camera": .string("free")]] { #expect(throws: PackageError.self) { try fov(m) } }
-    #expect(throws: PackageError.self) { try fov([:], prompt: "What is this?") }; #expect(throws: PackageError.self) { try fov([:], mode: "fast") }
+    func ok(_ r: MotionCaptureRequest) throws { try GEMXPackage.check(r) }
+    try ok(.init(video: clip)); try ok(.init(video: clip, start: 1, end: 4, subject: .init(time: 2, x: 0.5, y: 0.5), camera: .still, fieldOfViewDegrees: 60, metaData: ["note": .null]))
+    for r: MotionCaptureRequest in [.init(video: clip, camera: .free), .init(video: clip, fieldOfViewDegrees: 0.5), .init(video: clip, fieldOfViewDegrees: 171), .init(video: clip, fieldOfViewDegrees: .nan), .init(video: clip, mode: "fast"),
+                                    .init(video: clip, metaData: ["fov_x_deg": .double(60)]), .init(video: clip, start: 4, end: 2), .init(video: clip, end: 11), .init(video: Video(format: .mp4, data: Data()), end: 61)] { #expect(throws: PackageError.self) { try ok(r) } }
 }
 
-@Test func tellsTheEngineHowLongAVideoIs() {
-    #expect(GEMXConfiguration().workloadUnits(for: MotionCapture.request(clip)) == 300 && GEMXConfiguration().workloadUnits(for: MotionCapture.request(Video(format: .mp4, data: Data()))) == nil)
+@Test func tellsTheEngineHowMuchIsRead() {
+    let c = GEMXConfiguration(), unsaid = Video(format: .mp4, data: Data())
+    #expect(c.workloadUnits(for: MotionCaptureRequest(video: clip)) == 300 && c.workloadUnits(for: MotionCaptureRequest(video: clip, start: 2, end: 4)) == 60 && c.workloadUnits(for: MotionCaptureRequest(video: unsaid, start: 2, end: 4)) == 60)
+    #expect(c.workloadUnits(for: MotionCaptureRequest(video: unsaid)) == nil && c.workloadUnits(for: VideoAnalysisRequest(video: clip, prompt: "?")) == nil)
 }
 
-@Test func answersSurviveTheTrip() throws {
-    #expect(MotionCapture.spans([3, 4, 5, 9, 11, 12]) == [[3, 5], [9, 9], [11, 12]] && MotionCapture.spans([]).isEmpty)
-    let r = MotionCapture.Result(vrma: Data([1, 2, 255]), contacts: nil, frames: 3, bones: ["hips"], fov: 61.5, guessed: true, warnings: [.init(code: "person_lost", frames: [[0, 1]])])
-    #expect(try MotionCapture.Result(GEMXPackage.answer(r)) == r)
-}
+@Test func namesTheStretchesItLost() { #expect(GEMXPackage.spans([3, 4, 5, 9, 11, 12]) == [[3, 5], [9, 9], [11, 12]] && GEMXPackage.spans([]).isEmpty) }
 
 @Test func roundsToSixteenBits() throws {
     let v: [Float] = [1, 1 / 3, 1 + 1 / 2048, 1 + 3 / 2048, -65504, 1e-9, 0], h = try ImageConverter.halved(v.withUnsafeBytes { Data($0) }, "x").withUnsafeBytes { p in (0 ..< v.count).map { p.loadUnaligned(fromByteOffset: 2 * $0, as: Float16.self) } }

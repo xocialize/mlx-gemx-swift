@@ -45,6 +45,9 @@ extension GEMXConfiguration: WeightPrewarming { public var prewarmPaths: [URL] {
 extension GEMXConfiguration: QuantConfigured { public var quant: Quant { .fp16 } }
 
 extension GEMXConfiguration: WorkloadDeclaring {
-    /// Frames at 30 a second.
-    public func workloadUnits(for request: any CapabilityRequest) -> Double? { (request as? VideoAnalysisRequest)?.video.durationSeconds.map { ($0 * 30).rounded() } }
+    /// Frames at 30 a second, of the part that is read.
+    public func workloadUnits(for request: any CapabilityRequest) -> Double? {
+        guard let r = request as? MotionCaptureRequest, let end = r.end ?? r.video.durationSeconds else { return nil }
+        return max(0, (end - (r.start ?? 0)) * 30).rounded()
+    }
 }

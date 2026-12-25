@@ -17,14 +17,31 @@ public struct Person: Sendable {
         public var description: String { "nobody was found in the video" }
     }
 
-    /// The largest person Apple's Vision sees in a picture, in pixels: left, top, right, bottom.
-    public static func largest(in p: CVPixelBuffer) throws -> [Double]? {
+    /// Everybody Apple's Vision sees in a picture, the largest first, in pixels: left, top, right, bottom.
+    public static func everybody(in p: CVPixelBuffer) throws -> [[Double]] {
         let q = VNDetectHumanRectanglesRequest(); q.upperBodyOnly = false
         try VNImageRequestHandler(cvPixelBuffer: p).perform([q])
         let w = Double(CVPixelBufferGetWidth(p)), h = Double(CVPixelBufferGetHeight(p))
         let found = (q.results ?? []).map { r in let b = r.boundingBox; return [b.minX * w, (1 - b.maxY) * h, b.maxX * w, (1 - b.minY) * h] }
-        return found.max { area($0) < area($1) }
+        return found.sorted { area($0) > area($1) }
     }
+
+    /// A point on the person to follow, in shares of the picture from its top left, and the frame it is meant in.
+    public struct Point: Sendable { public var frame: Int, x: Double, y: Double; public init(frame: Int, x: Double, y: Double) { self.frame = frame; self.x = x; self.y = y } }
+
+    /// Whom to begin with: in every frame the largest, or the one at `point` alone, in the nearest frame within half a second where somebody is there. The detector misses people now and then.
+    /// Of two boxes around the point, the one it is nearer the middle of.
+    static func chosen(_ everybody: [Int: [[Double]]], at point: Point?, width: Double, height: Double) -> [Int: [Double]] {
+        guard let point else { return everybody.compactMapValues(\.first) }
+        let x = point.x * width, y = point.y * height
+        for t in everybody.keys.filter({ abs($0 - point.frame) <= 15 }).sorted(by: { (abs($0 - point.frame), $0) < (abs($1 - point.frame), $1) }) {
+            func off(_ b: [Double]) -> Double { max(abs(2 * (x - b[0]) / (b[2] - b[0]) - 1), abs(2 * (y - b[1]) / (b[3] - b[1]) - 1)) }
+            if let b = everybody[t]!.filter({ off($0) <= 1 }).min(by: { off($0) < off($1) }) { return [t: b] }
+        }
+        return [:]
+    }
+    /// Others are in view: in a twentieth of the frames at least, and in more than two, since the detector now and then sees somebody who isn't there.
+    static func several(_ everybody: [Int: [[Double]]], frames: Int) -> Bool { everybody.values.count { $0.count > 1 } >= max(3, frames / 20) }
     static func area(_ b: [Double]) -> Double { (b[2] - b[0]) * (b[3] - b[1]) }
 
     /// Step 1's rule: start in the frame where the person is largest, and follow them both ways by their own points. One frame at a time, since each needs the last.

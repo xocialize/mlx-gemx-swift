@@ -17,11 +17,12 @@ public protocol Pictures {
 /// Every reading decodes afresh, so a minute of video is never held in memory.
 public final class VideoFile: Pictures {
     public enum Problem: Error, CustomStringConvertible {
-        case noVideo(String), tooLong(Double), empty, slanted, unreadable(String)
+        case noVideo(String), tooLong(Double), outside(Double), empty, slanted, unreadable(String)
         public var description: String {
             switch self {
             case .noVideo(let f): return "\(f) has no video that can be read"
-            case .tooLong(let s): return String(format: "the video is %.1f seconds long; GEM-X takes 60 at most", s)
+            case .tooLong(let s): return String(format: "that is %.1f seconds of video; GEM-X takes 60 at most", s)
+            case .outside(let s): return String(format: "the video is %.2f seconds long, and the part asked for isn't in it", s)
             case .empty: return "the video has no pictures"
             case .slanted: return "the video is stored at a slant or stretched, which isn't supported"
             case .unreadable(let w): return "the video can't be read: \(w)"
@@ -38,19 +39,22 @@ public final class VideoFile: Pictures {
 
     let asset: AVURLAsset, track: AVAssetTrack, turn: Turn
 
-    /// Reads the file through once. `look` is given every picture the timeline uses, with its first place on it; `progress` the frames read so far and how many there will be.
-    public init(_ url: URL, progress: (Int, Int) -> Void = { _, _ in }, look: (Int, CVPixelBuffer) throws -> Void = { _, _ in }) async throws {
+    /// Reads the file through once, or only the part from `start` to `end`, in seconds of the video: the same pictures the whole file's timeline has there. `look` is given every picture the timeline uses, with its first place on it; `progress` the frames read so far and how many there will be.
+    public init(_ url: URL, from start: Double = 0, to end: Double? = nil, progress: (Int, Int) -> Void = { _, _ in }, look: (Int, CVPixelBuffer) throws -> Void = { _, _ in }) async throws {
         asset = AVURLAsset(url: url, options: [AVURLAssetPreferPreciseDurationAndTimingKey: true])
         guard let t = try? await asset.loadTracks(withMediaType: .video).first else { throw Problem.noVideo(url.lastPathComponent) }
         track = t
         let (size, transform, length, segments) = try await t.load(.naturalSize, .preferredTransform, .timeRange, .segments)
         // a file whose picture starts late gives a filler picture first
-        let begins = (segments.first { !$0.isEmpty }?.timeMapping.target.start ?? .zero) - CMTime(value: 1, timescale: 500)
-        if length.duration.seconds > Double(Self.longest) / Self.rate + 0.05 { throw Problem.tooLong(length.duration.seconds) }
+        let opens = segments.first { !$0.isEmpty }?.timeMapping.target.start ?? .zero, begins = opens - CMTime(value: 1, timescale: 500), whole = length.duration.seconds, slack = 0.05
+        if start < 0 || start >= whole || (end ?? whole) <= start || (end ?? 0) > whole + slack { throw Problem.outside(whole) }
+        let asked = min(end ?? whole, whole) - start
+        if asked > Double(Self.longest) / Self.rate + slack { throw Problem.tooLong(asked) }
         guard let turn = Turn(transform) else { throw Problem.slanted }
         self.turn = turn
         // which picture is shown when: the latest whose time, rounded to a thirtieth, has come (ffmpeg's fps filter)
-        let expected = Self.slot(length.duration)
+        let origin = start > 0 ? opens + CMTime(seconds: start, preferredTimescale: 60000) : nil, wanted = end.map { Self.slot(CMTime(seconds: $0 - start, preferredTimescale: 60000)) }
+        let expected = wanted ?? Self.slot(CMTime(seconds: asked, preferredTimescale: 60000))
         var slots: [CMTime] = [], held: (time: CMTime, buffer: CVPixelBuffer, slot: Int)?, first: CMTime?, shape = (0, 0)
         func close(_ upTo: Int) throws {
             guard let h = held, h.slot < upTo else { return }
@@ -58,16 +62,19 @@ public final class VideoFile: Pictures {
             while slots.count < upTo { slots.append(h.time) }
             progress(slots.count, max(expected, slots.count))
         }
-        try Self.read(asset, track, turn, nil) { p, time in
+        // a second early: the first picture of a part is the one that was already there when it began
+        try Self.read(asset, track, turn, origin.map { CMTimeRange(start: max(.zero, $0 - CMTime(value: 1, timescale: 1)), duration: .positiveInfinity) }) { p, time in
             if time < begins { return true }
-            if first == nil { first = time; shape = (CVPixelBufferGetWidth(p), CVPixelBufferGetHeight(p)) }
-            let slot = Self.slot(time - first!)
-            try close(slot)
+            if first == nil { first = origin ?? time; shape = (CVPixelBufferGetWidth(p), CVPixelBufferGetHeight(p)) }
+            let slot = max(0, Self.slot(time - first!))
+            try close(min(slot, wanted ?? slot))
+            if let wanted, slot >= wanted { held = nil; return false }
             held = (time, p, slot)
             return true
         }
         guard let f = first else { throw Problem.empty }
-        try close(max(Self.slot(length.end - f), slots.count + (slots.isEmpty ? 1 : 0)))
+        let last = Self.slot(length.end - f)
+        try close(max(min(last, wanted ?? last), slots.count + (slots.isEmpty ? 1 : 0)))
         if slots.count > Self.longest { throw Problem.tooLong(Double(slots.count) / Self.rate) }
         (width, height) = shape; times = slots; progress(slots.count, slots.count)
         // pixels that aren't square would make everybody thinner or wider

@@ -30,7 +30,7 @@ func videoParts() async throws {
         squares = max(squares, worst(Square.smoothed(stride(from: 0, to: p.count, by: w).flatMap { Square.round(points: p[$0 ..< $0 + w]) }), try r.floats("boxes")))
         for folder in ["out/norm", "out2/norm", "real/gem/norm"] {
             let u = trial.appending(path: "\(folder)/\(n).mp4"); guard FileManager.default.fileExists(atPath: u.path) else { continue }
-            var seen: [Int: [Double]] = [:]; let v = try await VideoFile(u) { t, p in seen[t] = try Person.largest(in: p) }, area = { (b: [Double]) in (b[2] - b[0]) * (b[3] - b[1]) }
+            var seen: [Int: [Double]] = [:]; let v = try await VideoFile(u) { t, p in seen[t] = try Person.everybody(in: p).first }, area = { (b: [Double]) in (b[2] - b[0]) * (b[3] - b[1]) }
             let best = seen.min { (-area($0.value), $0.key) < (-area($1.value), $1.key) }!, start = Int(try r.numbers("start")[0]), there = try r.numbers("box"), d = seen[start].map { zip($0, there).map { abs($0 - $1) }.max()! } ?? .infinity
             boxes = max(boxes, d); if best.key != start || v.count != p.count / w { wrong.append("\(n): frame \(best.key), step 1 \(start); \(v.count) frames, step 1 \(p.count / w)") }
         }
