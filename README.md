@@ -228,8 +228,6 @@ It declares: 60 seconds at most, a still camera, a subject, a field of view, con
 
 **Whoever stands still in a video whose camera moves still travels**: the bystander in r28 goes 3.9 m, since the camera counts as standing still. It is so for everybody it follows, and shows most on somebody who stands.
 
-**Building before 0.88.0 is released:** require `from: "0.87.0"`, run `swift package edit mlx-engine-swift --path <the local engine, branch motion-capture>`, then put `from: "0.88.0"` back.
-
 ### Step 8: cuts, and a signed app
 
 **Hard cuts are noticed** (`GEMXVideo/Cuts.swift`): the clip is made as before, and `cutFound` says that there is more than one shot. Each picture is made small (48 blocks across the long side) and compared with the one before, letting parts of it move and the light change;
