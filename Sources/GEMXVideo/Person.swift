@@ -32,15 +32,15 @@ public struct Person: Sendable {
         guard let (start, box) = seen.min(by: { (-area($0.value), $0.key) < (-area($1.value), $1.key) }) else { throw Problem.nobody }
         let n = video.count, w = 3 * Joints.count
         var points = [Float](repeating: 0, count: n * w), done = 0
-        func read(_ p: CVPixelBuffer, _ box: [Float]) -> [Float] { model.points(MLXArray(CutOut.points(p, box: box[...]), [1, 3, 256, 192]), boxes: box) }
+        func read(_ p: CVPixelBuffer, _ box: [Float]) throws -> [Float] { try Task.checkCancellation(); return model.points(MLXArray(CutOut.points(p, box: box[...]), [1, 3, 256, 192]), boxes: box) }
         func keep(_ t: Int, _ v: [Float]) { points.replaceSubrange(t * w ..< (t + 1) * w, with: v); done += 1; progress(done) }
         try video.forward(start ..< start + 1) { t, p in
             var b = Square.round(box, times: 1.44)
-            for _ in 0 ..< 2 { b = Square.round(points: read(p, b)[...]) }
-            keep(t, read(p, b))
+            for _ in 0 ..< 2 { b = Square.round(points: try read(p, b)[...]) }
+            keep(t, try read(p, b))
         }
         var last = Array(points[start * w ..< (start + 1) * w])
-        let first = last, step = { (t: Int, p: CVPixelBuffer) in last = read(p, Square.round(points: last[...])); keep(t, last) }
+        let first = last, step = { (t: Int, p: CVPixelBuffer) in last = try read(p, Square.round(points: last[...])); keep(t, last) }
         try video.forward(start + 1 ..< n, step)
         last = first
         try video.backward(0 ..< start, step)
@@ -49,11 +49,11 @@ public struct Person: Sendable {
     }
 
     /// The points in squares that are given, for comparing with NVIDIA's detector.
-    public static func read(_ video: any Pictures, boxes: [Float], model: PointsModel, batch: Int = 4) throws -> Person {
+    public static func read(_ video: any Pictures, boxes: [Float], model: PointsModel, batch: Int = 4, progress: (Int) -> Void = { _ in }) throws -> Person {
         var points: [Float] = [], crops: [Float] = [], from = 0
         try video.forward(0 ..< video.count) { t, p in
             crops += CutOut.points(p, box: boxes[3 * t ..< 3 * t + 3])
-            if t + 1 - from == batch || t + 1 == video.count { points += model.points(MLXArray(crops, [t + 1 - from, 3, 256, 192]), boxes: Array(boxes[3 * from ..< 3 * t + 3])); crops = []; from = t + 1 }
+            if t + 1 - from == batch || t + 1 == video.count { try Task.checkCancellation(); points += model.points(MLXArray(crops, [t + 1 - from, 3, 256, 192]), boxes: Array(boxes[3 * from ..< 3 * t + 3])); crops = []; from = t + 1; progress(from) }
         }
         return Person(points: points, boxes: boxes, start: 0, doubtful: [])
     }
@@ -64,7 +64,7 @@ public struct Person: Sendable {
         var out: [Float] = [], crops: [Float] = [], from = 0
         try video.forward(0 ..< video.count) { t, p in
             crops += CutOut.pose(p, box: boxes[3 * t ..< 3 * t + 3])
-            if t + 1 - from == batch || t + 1 == video.count { out += model(MLXArray(crops, [t + 1 - from, 3, 256, 256]), placement: Array(place[3 * from ..< 3 * t + 3])).asArray(Float.self); crops = []; from = t + 1; progress(from) }
+            if t + 1 - from == batch || t + 1 == video.count { try Task.checkCancellation(); out += model(MLXArray(crops, [t + 1 - from, 3, 256, 256]), placement: Array(place[3 * from ..< 3 * t + 3])).asArray(Float.self); crops = []; from = t + 1; progress(from) }
         }
         return out
     }

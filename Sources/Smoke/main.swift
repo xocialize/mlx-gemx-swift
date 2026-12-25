@@ -9,6 +9,9 @@
 //   parts            each part fed NVIDIA's own input        eight     step 1's eight frames, from cut-out to points and features
 //   clips            six whole clips, through to the joints flips     how many points move when the cut-outs are moved by 1e-7
 //   video            step 4's parts: cut-outs, squares, the frame somebody is found in (results from Tools/video_ref.py, in step4)
+//   weights FROM OUT [--32]  NVIDIA's files, checked and converted as the engine package does it, in 16 bits
+//   engine ...       the engine package through a real MLXServeEngine: see Engine.swift
+//   nudged WEIGHTS OUT film ...  how far the joints move when the pictures change by next to nothing
 //   clip FOLDER OUT  the .vrma clips of a folder of gemx's numbers, for Tools/clip_check.py
 import Foundation
 import GEMXConvert
@@ -91,6 +94,13 @@ if mode == "convert" {
     print("tensors written:", try MotionConverter.convert(checkpoint: w.appending(path: "motion_native77_e774_s292175.ckpt"), statistics: w.appending(path: "motion_stats_raw.npz"), to: weights)); exit(0)
 }
 if mode == "convert-images" { try convertImages(); exit(0) }
+if mode == "nudged" { try await nudged(Array(args.dropFirst())); exit(0) }
+if mode == "engine" { try await throughEngine(Array(args.dropFirst())); finish() }
+if mode == "weights" {
+    let p = args.dropFirst().filter { !$0.hasPrefix("--") }.map { URL(fileURLWithPath: $0) }, start = Date(); guard p.count == 2 else { print("weights FROM OUT"); exit(2) }
+    try Conversion.run(Dictionary(uniqueKeysWithValues: Conversion.sources.map { ($0.name, p[0].appending(path: $0.name)) }), to: p[1], half: !args.contains("--32"))
+    print(String(format: "checked and converted in %.1f s", -start.timeIntervalSinceNow)); exit(0)
+}
 let extra: Set = ["long", "two", "one"]
 let refs = try FileManager.default.contentsOfDirectory(atPath: root.appending(path: "ref").path).filter { $0.hasSuffix(".safetensors") }.map { String($0.dropLast(12)) }
     .filter { !["fixed", "builds"].contains($0) }.sorted { (extra.contains($0) ? 1 : 0, $0) < (extra.contains($1) ? 1 : 0, $1) }.map { try Ref("ref/" + $0) }

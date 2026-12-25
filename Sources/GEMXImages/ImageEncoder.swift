@@ -79,7 +79,7 @@ final class EncoderLayer: Module {
     }
 }
 
-/// Pictures in (pictures x 3 x height x width, normalised), picture tokens out (pictures x cells x 1280).
+/// Pictures in (pictures x 3 x height x width, normalised), picture tokens out (pictures x cells x 1280). It works in the numbers its weights are in, 32 or 16 bits, and takes and gives 32.
 final class ImageEncoder: Module {
     static let width = 1280, patch = 16
     let patch: Conv2d, blocks: [EncoderLayer], norm: LayerNorm
@@ -102,11 +102,11 @@ final class ImageEncoder: Module {
 
     func callAsFunction(_ pictures: MLXArray, see: (String, MLXArray) -> Void = { _, _ in }) -> MLXArray {
         let b = pictures.dim(0), rows = pictures.dim(2) / Self.patch, columns = pictures.dim(3) / Self.patch, a = angles(rows: rows, columns: columns)
-        var x = concatenated([broadcast(firstTokens, to: [b, 5, Self.width]), patch(pictures.transposed(0, 2, 3, 1)).reshaped(b, rows * columns, Self.width)], axis: 1)
+        var x = concatenated([broadcast(firstTokens, to: [b, 5, Self.width]), patch(pictures.transposed(0, 2, 3, 1).asType(firstTokens.dtype)).reshaped(b, rows * columns, Self.width)], axis: 1)
         see("embedded", x)
         for (i, layer) in blocks.enumerated() { x = layer(x, a, rotary); see("layer\(i)", x) }
         x = norm(x); see("normed", x)
-        return x[0..., 5..., 0...]
+        return x[0..., 5..., 0...].asType(.float32)
     }
 
     /// One layer alone, on all the tokens of pictures of `rows` x `columns` cells.

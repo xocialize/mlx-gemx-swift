@@ -38,8 +38,8 @@ public final class VideoFile: Pictures {
 
     let asset: AVURLAsset, track: AVAssetTrack, turn: Turn
 
-    /// Reads the file through once. `look` is given every picture the timeline uses, with its first place on it.
-    public init(_ url: URL, look: (Int, CVPixelBuffer) throws -> Void = { _, _ in }) async throws {
+    /// Reads the file through once. `look` is given every picture the timeline uses, with its first place on it; `progress` the frames read so far and how many there will be.
+    public init(_ url: URL, progress: (Int, Int) -> Void = { _, _ in }, look: (Int, CVPixelBuffer) throws -> Void = { _, _ in }) async throws {
         asset = AVURLAsset(url: url, options: [AVURLAssetPreferPreciseDurationAndTimingKey: true])
         guard let t = try? await asset.loadTracks(withMediaType: .video).first else { throw Problem.noVideo(url.lastPathComponent) }
         track = t
@@ -50,11 +50,13 @@ public final class VideoFile: Pictures {
         guard let turn = Turn(transform) else { throw Problem.slanted }
         self.turn = turn
         // which picture is shown when: the latest whose time, rounded to a thirtieth, has come (ffmpeg's fps filter)
+        let expected = Self.slot(length.duration)
         var slots: [CMTime] = [], held: (time: CMTime, buffer: CVPixelBuffer, slot: Int)?, first: CMTime?, shape = (0, 0)
         func close(_ upTo: Int) throws {
             guard let h = held, h.slot < upTo else { return }
             try look(slots.count, h.buffer)
             while slots.count < upTo { slots.append(h.time) }
+            progress(slots.count, max(expected, slots.count))
         }
         try Self.read(asset, track, turn, nil) { p, time in
             if time < begins { return true }
@@ -67,7 +69,7 @@ public final class VideoFile: Pictures {
         guard let f = first else { throw Problem.empty }
         try close(max(Self.slot(length.end - f), slots.count + (slots.isEmpty ? 1 : 0)))
         if slots.count > Self.longest { throw Problem.tooLong(Double(slots.count) / Self.rate) }
-        (width, height) = shape; times = slots
+        (width, height) = shape; times = slots; progress(slots.count, slots.count)
         // pixels that aren't square would make everybody thinner or wider
         let stored = turn.quarters % 2 == 0 ? shape : (shape.1, shape.0)
         if abs(size.width / size.height / (Double(stored.0) / Double(stored.1)) - 1) > 0.02 { throw Problem.slanted }
@@ -95,7 +97,7 @@ public final class VideoFile: Pictures {
         while end > range.lowerBound {
             let start = max(range.lowerBound, end - piece); var kept: [(Int, CVPixelBuffer)] = []
             try forward(start ..< end) { kept.append(($0, $1)) }
-            while let (t, p) = kept.popLast() { try body(t, p) }
+            while let (t, p) = kept.popLast() { try Task.checkCancellation(); try body(t, p) }
             end = start
         }
     }
@@ -108,6 +110,7 @@ public final class VideoFile: Pictures {
         guard r.startReading() else { throw Problem.unreadable(r.error?.localizedDescription ?? "unknown") }
         var more = true
         while more {
+            try Task.checkCancellation()
             more = try autoreleasepool {
                 guard let s = o.copyNextSampleBuffer() else { return false }
                 guard let p = CMSampleBufferGetImageBuffer(s) else { return true }

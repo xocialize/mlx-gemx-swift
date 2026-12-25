@@ -2,11 +2,11 @@ import Foundation
 import TorchCheckpoint
 
 /// NVIDIA's two image checkpoints as safetensors, tensor by tensor, so the 3.5 GB are never in memory at once. Layouts stay
-/// PyTorch's; the models turn them when loading.
+/// PyTorch's; the models turn them when loading. `half`: the encoder in 16 bits, which is all but 0.03 of the 1.7 billion numbers; the small head after it stays in 32.
 public enum ImageConverter {
     public enum Model: String, CaseIterable, Sendable { case points = "vitpose.pth", pose = "body_s240000.ckpt" }
 
-    public static func convert(_ model: Model, checkpoint: URL, to out: URL) throws -> Int {
+    public static func convert(_ model: Model, checkpoint: URL, to out: URL, half: Bool = false) throws -> Int {
         let file = try TorchCheckpoint(url: checkpoint), encoder = model == .points ? "backbone." : "backbone.encoder."
         let all = Dictionary(uniqueKeysWithValues: TorchCheckpoint.tensors(in: file.root["state_dict"])); var used: Set<String> = []
         var tensors: [SafetensorsWriter.Tensor] = []
@@ -16,14 +16,18 @@ public enum ImageConverter {
             used.insert(k); return try file.bytes(of: t).withUnsafeBytes { p in (0 ..< p.count / 4).map { p.loadUnaligned(fromByteOffset: 4 * $0, as: Float.self) } }
         }
         func data(_ v: [Float]) -> Data { v.withUnsafeBytes { Data($0) } }
+        func add(_ to: String, _ shape: [Int], _ bytes: @escaping () throws -> Data) {
+            let small = half && to.hasPrefix("encoder.")
+            tensors.append(.init(name: to, dtype: small ? .float16 : .float32, shape: shape) { try Task.checkCancellation(); return small ? try halved(bytes(), to) : try bytes() })
+        }
         func copy(_ from: String, _ to: String, _ shape: [Int]) throws {
             guard let t = all[from], t.dtype == .float32, t.shape == shape else { throw bad("\(from): \(all[from]?.shape ?? [])") }
-            used.insert(from); tensors.append(.init(name: to, dtype: .float32, shape: shape) { try file.bytes(of: t) })
+            used.insert(from); add(to, shape) { try file.bytes(of: t) }
         }
         func join(_ from: [String], _ to: String, _ shape: [Int]) throws {
             let v = try from.flatMap(floats)
             guard v.count == shape.reduce(1, *) else { throw bad(to) }
-            let d = data(v); tensors.append(.init(name: to, dtype: .float32, shape: shape) { d })
+            let d = data(v); add(to, shape) { d }
         }
         func pair(_ from: String, _ to: String, _ i: Int, _ o: Int, bias: Bool = true) throws { try copy(from + ".weight", to + ".weight", [o, i]); if bias { try copy(from + ".bias", to + ".bias", [o]) } }
         func norm(_ from: String, _ to: String, _ n: Int) throws { try copy(from + ".weight", to + ".weight", [n]); try copy(from + ".bias", to + ".bias", [n]) }
@@ -74,5 +78,16 @@ public enum ImageConverter {
         guard left.isEmpty else { throw bad("unexpected tensors: \(left.sorted().prefix(5))") }
         try SafetensorsWriter.write(tensors, metadata: ["source": "nvidia GEM-X \(model.rawValue)"], to: out)
         return tensors.count
+    }
+
+    /// 32-bit numbers rounded to 16, ties to even. None of NVIDIA's is too large for it.
+    static func halved(_ d: Data, _ name: String) throws -> Data {
+        let n = d.count / 4; var out = Data(count: 2 * n), largest: Float16 = 0
+        d.withUnsafeBytes { a in out.withUnsafeMutableBytes { b in
+            let from = a.bindMemory(to: Float.self), to = b.bindMemory(to: Float16.self)
+            for i in 0 ..< n { let v = Float16(from[i]); to[i] = v; largest = Swift.max(largest, v.magnitude) }
+        } }
+        guard largest.isFinite else { throw MotionConverter.ConvertError.bad("\(name) has a number too large for 16 bits") }
+        return out
     }
 }

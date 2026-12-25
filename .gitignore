@@ -4,4 +4,6 @@
 *.safetensors
 *.ckpt
 *.npz
+# SOMA's skeleton as four tables (Apache-2.0, see NOTICE), not made from NVIDIA's weights
+!Sources/GEMXConvert/Resources/skeleton.safetensors
 .DS_Store

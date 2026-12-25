@@ -105,3 +105,25 @@ func writeClips(_ from: URL, _ to: URL) throws {
         try m.vrma(name: name).write(to: to.appending(path: name + ".vrma")); try m.contactsFile().write(to: to.appending(path: name + ".contacts.json"))
     }
 }
+
+/// The same pictures with the blue of one pixel in a hundred changed by one level of 255: nothing anybody could see.
+struct Nudged: Pictures {
+    let video: any Pictures
+    var width: Int { video.width }; var height: Int { video.height }; var count: Int { video.count }
+    func nudge(_ t: Int, _ p: CVPixelBuffer) -> CVPixelBuffer {
+        var made: CVPixelBuffer?; CVPixelBufferCreate(nil, width, height, kCVPixelFormatType_32BGRA, nil, &made); let q = made!
+        CVPixelBufferLockBaseAddress(p, .readOnly); CVPixelBufferLockBaseAddress(q, []); defer { CVPixelBufferUnlockBaseAddress(p, .readOnly); CVPixelBufferUnlockBaseAddress(q, []) }
+        let from = CVPixelBufferGetBaseAddress(p)!, to = CVPixelBufferGetBaseAddress(q)!.assumingMemoryBound(to: UInt8.self), a = CVPixelBufferGetBytesPerRow(p), b = CVPixelBufferGetBytesPerRow(q)
+        for y in 0 ..< height { memcpy(to + y * b, from + y * a, 4 * width); for x in stride(from: (y * 37 + t * 11) % 100, to: width, by: 100) { to[y * b + 4 * x] ^= 1 } }
+        return q
+    }
+    func forward(_ range: Range<Int>, _ body: (Int, CVPixelBuffer) throws -> Void) throws { try video.forward(range) { try body($0, nudge($0, $1)) } }
+    func backward(_ range: Range<Int>, _ body: (Int, CVPixelBuffer) throws -> Void) throws { try video.backward(range) { try body($0, nudge($0, $1)) } }
+}
+
+/// nudged WEIGHTS OUT film ...: gemx's numbers from pictures changed that little, with the person found in the unchanged ones
+func nudged(_ list: [String]) async throws {
+    let to = URL(fileURLWithPath: list[1]); try FileManager.default.createDirectory(at: to, withIntermediateDirectories: true); var jobs: [BodyFromVideo.Job] = []
+    for f in list.dropFirst(2) { let j = try await BodyFromVideo.Job(URL(fileURLWithPath: f)); jobs.append(.init(Nudged(video: j.video), name: j.name, seen: j.seen)) }
+    for (j, r) in zip(jobs, try BodyFromVideo(weights: URL(fileURLWithPath: list[0]))(jobs)) { try r.write(to: to.appending(path: j.name + ".safetensors")) }
+}

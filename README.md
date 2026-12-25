@@ -1,7 +1,7 @@
 # mlx-gemx-swift
 
-NVIDIA [GEM-X](https://github.com/NVlabs/GEM-X) (video of a person to body motion) in Swift on MLX. So far this is **steps 2 to 5 of the port plan** (bridge
-AB-P-0022): from a video file to a `.vrma` clip that VRM programs play, on the command line (`gemx`). The engine package is not here yet.
+NVIDIA [GEM-X](https://github.com/NVlabs/GEM-X) (video of a person to body motion) in Swift on MLX. So far this is **steps 2 to 6 of the port plan** (bridge
+AB-P-0022): from a video file to a `.vrma` clip that VRM programs play, on the command line (`gemx`) and as an MLXEngine package (`MLXGEMX`). The engine has no capability for motion yet, so the package stands in on `videoAnalysis`: see step 6.
 
 Local and unpublished, with no remote: who owns the port, and the terms of the model weights, are still open. **The code is Apache-2.0,** the most open licence it can have, since most of it is translated from Apache-2.0 code (NOTICE).
 `Sources/TorchCheckpoint` is wholly our own and may also be used under MIT. The weights are not part of this package and keep NVIDIA's and Meta's terms.
@@ -13,7 +13,8 @@ Local and unpublished, with no remote: who owns the port, and the terms of the m
 | `GEMXNetwork` | The motion model: 12 layers, 512 wide |
 | `GEMXVideo` | Reads a video on a timeline of 30 pictures a second, finds the largest person (Apple's Vision) and follows them by their own points, makes the cut-outs, and joins all of it |
 | `gemx` | That on the command line |
-| `GEMXConvert`, `TorchCheckpoint` | NVIDIA's checkpoints to safetensors, on the user's Mac |
+| `GEMXConvert`, `TorchCheckpoint` | NVIDIA's files, checked and made into safetensors in 16 or 32 bits, on the user's Mac |
+| `MLXGEMX` | The engine package: weights, progress, cancelling, memory |
 | `gemx-smoke` | The checks against NVIDIA's code |
 
 ## Step 2: the motion model and the geometry
@@ -143,8 +144,9 @@ A video longer than 60 seconds, one with nobody in it, and a file that isn't a v
 - A dancer, a boxer, and somebody walking away until they are small: the two boxes overlap in every frame where Apple's detector sees anybody. In the third that is only the first 715 or so of 1,310 frames; in the pictures the following still has them at the end.
 - A breakdancer who walks into an empty street and out again: followed through the floor work; in two of 1,180 frames the boxes don't touch. 129 frames at the two empty ends are said to be doubtful.
 - **An edited video with cuts: the person is lost.** The following begins in the last shot. It is off the person in 965 frames, all of them among the 1,189 of 1,359 that are said to be doubtful. Nobody is looked for again once lost.
+  *Corrected in step 6:* that every such frame is flagged was luck. In 16 bits the following happens to find somebody again after most cuts (159 doubtful), and in about 35 frames that is a bystander, followed with confidence and **not flagged**.
 
-Ten real clips: joints 0.2 to 1.5 cm from step 1's Python, 0.55 on average. The largest are the two where Python had read the camera's turns and this takes it as still (1.5 and 1.1).
+Ten real clips (the re-encoded copies): joints 0.2 to 1.5 cm from step 1's Python, 0.55 on average. The largest are the two where Python had read the camera's turns and this takes it as still (1.5 and 1.1).
 
 Speed, with the graphics card to itself, in 32 bits: a minute of 1080 x 1920 video takes 196 s, all told, so 3.3 s for a second of video: 66 ms a frame for the 2D points (one frame at a time, since each square comes from the
 frame before), 40 ms for the pose features, and next to nothing for the rest. A five-second clip takes 17 s. Memory peaks at 6.6 GB, the same for both, since one image model is loaded at a time and a video is never held whole.
@@ -179,6 +181,36 @@ The checks notice mistakes: neighbouring keys on opposite sides, the old way of 
 
 **Who made it:** the file says it is AI-generated and names the model (`asset.extras.mes`, as MES's Mesh profile does). It has places for a licence, a notice and an attribution (`MotionClip.Credit`), and `gemx` leaves them empty: the terms of the weights aren't settled.
 
+## Step 6: 16 bits and the engine package
+
+The pass marks were written into the plan before any 16-bit or package run. All of it on an M5 Max, release build.
+
+| | Mark | Result |
+|---|---|---|
+| 16 bits on the 14 films, against 32 | 0.1 cm worse at most, each film and each average | met: 5.23 and 5.60 cm, the same; the worst film 0.014 cm worse |
+| 16 bits on the ten real clips: joints against 32 bits | 0.1 cm on average in each clip | **missed in six of ten**: 0.27 cm on average, 0.78 in the worst clip |
+| Converted numbers against NVIDIA's rounded by NumPy | the same | the same: 1.77 billion |
+| Weights from an empty folder through the engine | fetched, checked, converted; nothing the second time | met: 7.1 GB in 125 s with the conversion (4.5 s), then 0.4 s |
+| A damaged file; a conversion cut short at three moments | refused; nothing half made | met; it stops within 0.02 s |
+| Cancelled in the reading, both image models' loading, the 2D points, the pose features, the motion | stops within 1 s, memory back within 0.1 GB, the next run the same | met: 0.05 s at most; memory within 0.25 s |
+| Progress | at most 3 s without a report, nothing backwards | met: 0.8 s at most |
+| The package's clip against `gemx`'s | the same file | the same numbers, three clips; the 14 films score the same |
+| A minute of 1080p | 4.6 s for each second of video | met: **1.29** (77.5 s in all; it was 196) |
+| Memory | declared isn't below measured | met: 4.12 GB at most for a minute of 1080p, 4.13 in 4K, 3.73 for five seconds; declared 4.8 |
+| The engine's own checks: MAT, CAN, FIT | pass | pass |
+| The engine's list, C0 to C13 | all but C1 and C2 | **C1, C2, C3 and C5 don't pass**: below |
+
+**Why the real clips miss, and what it means.** The 2D-point model gives a different answer for next to no reason (step 3), and following a person builds on it from frame to frame. Changing one pixel in a hundred by one level of 255, which nobody
+can see, moves the joints of the same ten clips by 0.17 cm on average *in 32 bits*, 0.57 in the worst clip, and four of the ten miss the same mark (`gemx-smoke nudged`). So the mark was stricter than the model is steady. 16 bits
+moves them somewhat more than that. Which of the two is nearer to the truth can't be told on real clips; on the films with known motion neither is.
+
+**What is in 16 bits:** the two image encoders. The small heads after them, and the motion model, stay in 32, as in step 1. Speed by part: 26 ms a frame for the 2D points (it was 66), 14 for the pose features (40).
+
+**What the engine can't do yet.** It has no capability for motion, so `MLXGEMX` answers `videoAnalysis`, to the prompt `motion.capture` and no other; the clip comes back inside the answer's text (`MotionCapture.Result`). So C1 (a capability the engine knows),
+C2 (its agreed inputs and outputs), C3 (files as the engine's own types) and C5 (`fov_x_deg` should be a proper field) can't pass before step 7. **Don't offer it in an app before then.** The rest of the list passes, by my own reading.
+
+Also left for later: `start_s` and `end_s` from the draft operation, and its `several_people` warning. NVIDIA's files stay beside the conversion: 10.8 GB together, of which 3.7 are used.
+
 ## Running it
 
 ```bash
@@ -186,7 +218,7 @@ swift build -c release --product gemx
 .build/release/gemx --weights FOLDER --out FOLDER film.mp4 ...      # --fov 35 if the lens is known
 ```
 
-`FOLDER` for the weights holds `points`, `pose`, `motion` and `skeleton` (`.safetensors`), as made below. `film.vrma` and `film.contacts.json` come out. With `--numbers` also `film.safetensors`: each of the 77 joints' turns, the hips,
+`FOLDER` for the weights holds `points`, `pose`, `motion` and `skeleton` (`.safetensors`), as `gemx-smoke weights` makes them from a folder with NVIDIA's four files, or as the engine package leaves them in the models folder. `film.vrma` and `film.contacts.json` come out. With `--numbers` also `film.safetensors`: each of the 77 joints' turns, the hips,
 the resting skeleton, the joints' places, and the 2D points and squares they came from (see `Result.write`). Step 4's scripts and the clip check read that one.
 
 ## Running the checks
@@ -195,6 +227,8 @@ the resting skeleton, the joints' places, and the 2D points and squares they cam
 swift build -c release --product gemx-smoke && .build/release/gemx-smoke convert && .build/release/gemx-smoke all
 .build/release/gemx-smoke convert-images && .build/release/gemx-smoke parts
 .build/release/gemx-smoke video && .build/release/gemx-smoke odd            # step 4's parts; odd needs ffmpeg
+.build/release/gemx-smoke weights NVIDIA WEIGHTS                              # step 6: checked and converted, in 16 bits; --32 for 32
+.build/release/gemx-smoke engine --store MODELS --cancel --same GEMX film.mp4  # the package through a real engine; an empty MODELS fetches 7.1 GB from NVIDIA
 .build/release/gemx-smoke clip NUMBERS SWIFT && python Tools/clip_check.py NUMBERS SWIFT PYTHON            # step 5; reports the head as MISSED
 .build/release/gemx-smoke eight; .build/release/gemx-smoke clips; .build/release/gemx-smoke flips   # the first two report the missed limits as FAIL
 ```
@@ -205,8 +239,8 @@ and `rules_ref.py`, in that order, in `GEM-X-trial/step3` by `Tools/images_ref.p
 ## Limits
 
 - One person, the largest in any frame, and up to 60 seconds. Other frame rates are brought to 30 by leaving out or repeating pictures, as NVIDIA's code does.
-- A person who is lost (a cut, or walking out and back in) isn't looked for again. The frames are named, not repaired: the joints in them are made up.
+- A person who is lost (a cut, or walking out and back in) isn't looked for again. The frames are named, not repaired: the joints in them are made up. After a cut it may also follow somebody else, sure of itself, and then nothing is said.
 - Videos stored at a slant or with pixels that aren't square are refused.
 - `Tidy` is for a camera that stands still.
-- The skeleton tables (0.6 MB, from SOMA's Apache-2.0 body files) are made by Python. Whether to ship them or work them out on the user's Mac is open.
+- The skeleton tables (0.6 MB, from SOMA's Apache-2.0 body files) come with the package, made once by `Tools/skeleton_table.py`.
 - A build whose bones come out as a mirror image is refused; NVIDIA switches to another method. None of the 241 builds tried did.

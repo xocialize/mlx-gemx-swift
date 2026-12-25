@@ -15,6 +15,8 @@ This is a translation to Swift, with changes, of parts of these projects, all li
   SOMA-X (py-soma-x 0.3.3), Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES:
     soma/geometry/{skeleton_transfer,transforms,align_vectors_warp,batched_skinning,rig_utils}.py
       -> Sources/GEMXMotion/Skeleton.swift, which works from tables made out of SOMA's body files (Tools/skeleton_table.py)
+    assets SOMA_neutral.npz and SOMA_template_rig.usda
+      -> those tables, Sources/GEMXConvert/Resources/skeleton.safetensors
 
 Main changes: the geometry runs in 64-bit instead of 32-bit floats; the skeleton is worked out from four small tables
 instead of a mesh; clips are 30 frames a second only; the image models keep only what the motion model reads; the person

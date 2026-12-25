@@ -6,18 +6,30 @@ import MLX
 import TorchCheckpoint
 
 extension Lens {
-    /// `upAndDown`: how much the lens sees from top to bottom, in degrees. Not known: GEM-X's own guess, a focal length as long as the picture's diagonal.
-    public init(width: Int, height: Int, upAndDown: Double? = nil) {
-        let w = Double(width), h = Double(height)
-        self.init(focal: Float(upAndDown.map { h / 2 / tan($0 * .pi / 360) } ?? hypot(w, h)), x: Float(w / 2), y: Float(h / 2))
+    /// `upAndDown`, `across`: how much the lens sees from top to bottom, or from side to side, in degrees. Not known: GEM-X's own guess, a focal length as long as the picture's diagonal.
+    public init(width: Int, height: Int, upAndDown: Double? = nil, across: Double? = nil) {
+        let w = Double(width), h = Double(height), half = { (degrees: Double) in tan(degrees * .pi / 360) }
+        self.init(focal: Float(across.map { w / 2 / half($0) } ?? upAndDown.map { h / 2 / half($0) } ?? hypot(w, h)), x: Float(w / 2), y: Float(h / 2))
     }
+    /// How much it sees from side to side, in degrees.
+    public var across: Double { 360 / .pi * atan(Double(x) / Double(focal)) }
 }
+
+/// What is being done, in this order. Frames are counted in all but the last, which takes well under a second.
+public enum Stage: Int, CaseIterable, Sendable { case reading = 1, points, features, motion }
 
 /// From a video file to joints: the person found and followed, the pose features, the motion model, and step 1's rules. For one person and a camera that stands still.
 public struct BodyFromVideo: Sendable {
-    /// Holds points, pose, motion and skeleton (.safetensors), as the converter and Tools/skeleton_table.py make them.
+    /// Holds points, pose, motion and skeleton (.safetensors), as `Conversion` makes them.
     public var weights: URL
     public init(weights: URL) { self.weights = weights }
+
+    /// The two small files, 0.2 GB, which can stay in memory from one video to the next. The image models are read for each and let go again.
+    public final class Small { let table: SkeletonTable, model: MotionModel; init(table: SkeletonTable, model: MotionModel) { self.table = table; self.model = model } }
+    public func small() throws -> Small {
+        let read = try SafetensorsReader(url: file("skeleton"))
+        return Small(table: try SkeletonTable { try read.floats($0) }, model: try Device.withDefaultDevice(.cpu) { try MotionModel(file: file("motion")) })
+    }
     func file(_ n: String) -> URL { weights.appending(path: n + ".safetensors") }
 
     public struct Result: Sendable {
@@ -29,13 +41,13 @@ public struct BodyFromVideo: Sendable {
         public let name: String, video: any Pictures, seen: [Int: [Double]], lens: Lens
         /// The squares to use instead of finding and following somebody.
         public var boxes: [Float]?
-        public init(_ url: URL, upAndDown: Double? = nil, boxes: [Float]? = nil) async throws {
+        public init(_ url: URL, upAndDown: Double? = nil, across: Double? = nil, boxes: [Float]? = nil, progress: (Int, Int) -> Void = { _, _ in }) async throws {
             var seen: [Int: [Double]] = [:]
-            let video = try await VideoFile(url) { t, p in if boxes == nil { seen[t] = try Person.largest(in: p) } }
+            let video = try await VideoFile(url, progress: progress) { t, p in if boxes == nil { seen[t] = try Person.largest(in: p) } }
             if boxes == nil && seen.isEmpty { throw Person.Problem.nobody }
             for t in video.times.indices.dropFirst() where video.times[t] == video.times[t - 1] { seen[t] = seen[t - 1] }  // the same picture shown again
             name = url.deletingPathExtension().lastPathComponent; self.seen = seen; self.boxes = boxes; self.video = video
-            lens = Lens(width: video.width, height: video.height, upAndDown: upAndDown)
+            lens = Lens(width: video.width, height: video.height, upAndDown: upAndDown, across: across)
         }
         /// Pictures from elsewhere, with where somebody was seen in them.
         public init(_ pictures: any Pictures, name: String, seen: [Int: [Double]], upAndDown: Double? = nil, boxes: [Float]? = nil) {
@@ -43,17 +55,19 @@ public struct BodyFromVideo: Sendable {
         }
     }
 
-    /// One image model in memory at a time, so several videos go through each together. `report` is told what is being done.
-    public func callAsFunction(_ jobs: [Job], report: (String) -> Void = { _ in }) throws -> [Result] {
+    /// One image model in memory at a time, so several videos go through each together. `report` is told how long each part took, `progress` the stage and its frames so far, over all videos.
+    /// Cancelling the task stops it at the next frame, with `CancellationError`.
+    public func callAsFunction(_ jobs: [Job], small given: Small? = nil, report: (String) -> Void = { _ in }, progress: (Stage, Int, Int) -> Void = { _, _, _ in }) throws -> [Result] {
         func timed<T>(_ what: String, _ frames: Int, _ f: () throws -> T) rethrows -> T { let a = Date(); defer { report(String(format: "%@: %d frames, %.0f ms each", what, frames, -1000 * a.timeIntervalSinceNow / Double(frames))) }; return try f() }
         // the small files first: nobody should wait for the image models to learn that one of these is missing
-        let read = try SafetensorsReader(url: file("skeleton")), table = try SkeletonTable { try read.floats($0) }
-        let model = try Device.withDefaultDevice(.cpu) { try MotionModel(file: file("motion")) }
+        let small = try given ?? self.small(), table = small.table, model = small.model, all = jobs.reduce(0) { $0 + $1.video.count }; var before = 0
+        defer { Memory.clearCache() }
         for n in ["points", "pose"] where !FileManager.default.isReadableFile(atPath: file(n).path) { throw CocoaError(.fileReadNoSuchFile, userInfo: [NSFilePathErrorKey: file(n).path]) }
-        let people: [Person] = try { let m = try PointsModel(file: file("points")); return try jobs.map { j in try timed("\(j.name) 2D points", j.video.count) { try j.boxes.map { try Person.read(j.video, boxes: $0, model: m) } ?? Person.follow(j.video, seen: j.seen, model: m) } } }()
-        Memory.clearCache()
-        let features: [[Float]] = try { let m = try PoseModel(file: file("pose")); return try zip(jobs, people).map { j, p in try timed("\(j.name) pose features", j.video.count) { try p.features(j.video, lens: j.lens, model: m) } } }()
-        Memory.clearCache()
+        progress(.points, 0, all)
+        let people: [Person] = try { let m = try PointsModel(file: file("points")); return try jobs.map { j in try timed("\(j.name) 2D points", j.video.count) { defer { before += j.video.count }; return try j.boxes.map { try Person.read(j.video, boxes: $0, model: m, progress: { progress(.points, before + $0, all) }) } ?? Person.follow(j.video, seen: j.seen, model: m, progress: { progress(.points, before + $0, all) }) } } }()
+        Memory.clearCache(); before = 0; progress(.features, 0, all)
+        let features: [[Float]] = try { let m = try PoseModel(file: file("pose")); return try zip(jobs, people).map { j, p in try timed("\(j.name) pose features", j.video.count) { defer { before += j.video.count }; return try p.features(j.video, lens: j.lens, model: m, progress: { progress(.features, before + $0, all) }) } } }()
+        Memory.clearCache(); try Task.checkCancellation(); progress(.motion, 0, all)
         return try Device.withDefaultDevice(.cpu) {
             try zip(jobs, zip(people, features)).map { j, made in
                 try timed("\(j.name) motion", j.video.count) {

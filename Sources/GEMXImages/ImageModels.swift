@@ -4,6 +4,11 @@ import MLX
 import MLXFast
 import MLXNN
 
+extension Module {
+    /// Brings the weights into memory a few at a time, so that a cancelled task needn't wait for all of them.
+    func fetch() throws { for (_, v) in parameters().flattened() { try Task.checkCancellation(); eval(v) } }
+}
+
 // MARK: The 2D points
 
 /// Doubles the picture's size, then a fixed normalisation (batch norm with its saved averages) and a ReLU.
@@ -52,7 +57,7 @@ public final class PointsModel {
         var a = try loadArrays(url: file)
         for k in ["encoder.patch.weight", "final.weight"] { a[k] = a[k]?.transposed(0, 2, 3, 1) }
         for k in ["upsamplers.0.up.weight", "upsamplers.1.up.weight"] { a[k] = a[k]?.transposed(1, 2, 3, 0) }  // in, out, h, w -> out, h, w, in
-        try network.update(parameters: ModuleParameters.unflattened(a), verify: [.all]); eval(network)
+        try network.update(parameters: ModuleParameters.unflattened(a), verify: [.all]); try network.fetch()
     }
 
     /// `crops`: pictures x 3 x 256 x 192. Each is read as it is and mirrored, and the two are averaged.
@@ -129,7 +134,7 @@ public final class PoseModel {
     public init(file: URL) throws {
         var a = try loadArrays(url: file)
         a["encoder.patch.weight"] = a["encoder.patch.weight"]?.transposed(0, 2, 3, 1)
-        try network.update(parameters: ModuleParameters.unflattened(a), verify: [.all]); eval(network)
+        try network.update(parameters: ModuleParameters.unflattened(a), verify: [.all]); try network.fetch()
     }
     /// `crops`: pictures x 3 x 256 x 256. `placement`: where each square is and how large, in focal lengths (`Conditions.placement`).
     public func callAsFunction(_ crops: MLXArray, placement: [Float]) -> MLXArray { network(crops, placement: MLXArray(placement, [crops.dim(0), 3])) }
