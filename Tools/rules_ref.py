@@ -1,5 +1,5 @@
 """Step 1's rules on NVIDIA's results as dumped (the raw ones, before the foot step), by step 1's own code.  -> rules/<clip>.safetensors"""
-import sys; from pathlib import Path; T = Path('GEM-X-trial'); S = T / 'step2'; sys.path.insert(0, str(T / 'step1'))
+import os, sys; from pathlib import Path; T = Path(os.environ['GEMX_TRIAL']); S = T / 'step2'; sys.path.insert(0, str(T / 'step1'))
 from base import *; from filters import *; from rules import paths; from floor import settle; from pnp import stand, camR; from safetensors.numpy import load_file, save_file
 from scipy.spatial.transform import Rotation as Rot
 class Ref(Film):

@@ -2,8 +2,8 @@
   cutouts.safetensors   eight frames as Python read them, four squares each, and both cut-outs by plain sampling
   follow/<film>         the points step 1 followed by and the squares it made from them, the frame it began in and the box it saw there
   boxes/<film>.f32      the squares of NVIDIA's own detector, for gemx --boxes"""
-import ast, json; from pathlib import Path; import numpy as np, torch; from safetensors.numpy import save_file, load_file
-T = Path('GEM-X-trial'); S = T / 'step4'; (S / 'follow').mkdir(parents=True, exist_ok=True); (S / 'boxes').mkdir(exist_ok=True)
+import ast, json, os; from pathlib import Path; import numpy as np, torch; from safetensors.numpy import save_file, load_file
+T = Path(os.environ['GEMX_TRIAL']); S = T / 'step4'; (S / 'follow').mkdir(parents=True, exist_ok=True); (S / 'boxes').mkdir(exist_ok=True)
 MEAN, STD = (np.array(v, np.float32) for v in ([.485, .456, .406], [.229, .224, .225])); src = (T / 'step1/run_variants.py').read_text()
 for f in ast.parse(src).body:
     if isinstance(f, ast.FunctionDef) and f.name in ('bilinear', 'crop77_plain', 'crop_plain'): exec(ast.get_source_segment(src, f))

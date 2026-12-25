@@ -81,14 +81,17 @@ func contacts(_ n: Int) -> [[Double]] { .init(repeating: [8, -8, 0, 1, 2, 3], co
     let still = MotionClip(clip([quiet, quiet, quiet]) { Vec3(3 + Double($0), 1, 5) }, contacts: contacts(3))
     let read = try Played(still.vrma(name: "Ann & \"Bo\" /1", credit: .init(license: "LicenseRef-X", notice: "N", attribution: "Built with Y")))
     let asset = read.json["asset"] as! [String: Any], mes = (asset["extras"] as! [String: Any])["mes"] as! [String: Any]
-    #expect(asset["copyright"] as? String == "Built with Y; LicenseRef-X" && mes["ai_generated"] as? Bool == true && mes["model"] as? String == "NVIDIA GEM-X" && mes["notice"] as? String == "N")
+    #expect(asset["copyright"] as? String == "Built with Y. LicenseRef-X" && mes["ai_generated"] as? Bool == true && mes["model"] as? String == "NVIDIA GEM-X" && mes["notice"] as? String == "N")
     let vrm = (read.json["extensions"] as! [String: Any])["VRMC_vrm_animation"] as! [String: Any], human = (vrm["humanoid"] as! [String: Any])["humanBones"] as! [String: [String: Int]]
     #expect(human.count == 22 && human.allSatisfy { read.names[$1["node"]!] == $0 })
     #expect(!human.keys.contains { n in ["Thumb", "Index", "Middle", "Ring", "Little", "Eye", "jaw"].contains { n.contains($0) } })
     #expect(read.times == [0, Float(1) / 30, Float(2) / 30] && read.hips[0] == SIMD3(0, 1, 0) && read.hips[2] == SIMD3(2, 1, 0))
     #expect(abs(read.rest[0].y + body.map(\.y).min()!) < 1e-6)
-    // without terms the file names the model and claims none
-    let bare = try Played(still.vrma(name: "x")).json["asset"] as! [String: Any]
+    // unless told otherwise it has the terms of NVIDIA's weights
+    let own = try Played(still.vrma(name: "x")).json["asset"] as! [String: Any], said = (own["extras"] as! [String: Any])["mes"] as! [String: Any]
+    #expect(own["copyright"] as? String == "Licensed by NVIDIA Corporation under the NVIDIA Open Model License. Built with DINOv3. LicenseRef-NVIDIA-Open-Model" && (said["notice"] as? String)?.contains("SAM License") == true)
+    // told of none, it names the model and claims none
+    let bare = try Played(still.vrma(name: "x", credit: .init())).json["asset"] as! [String: Any]
     #expect(bare["copyright"] == nil && (((bare["extras"] as! [String: Any])["mes"]) as! [String: Any]).keys.sorted() == ["ai_generated", "model"])
     // one picture is held for two keys
     #expect(try Played(MotionClip(clip([quiet]), contacts: contacts(1)).vrma(name: "one")).times.count == 2)

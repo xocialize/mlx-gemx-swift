@@ -6,9 +6,9 @@
   images_ref.py nudge                     how far NVIDIA's encoders move when their input is moved by 1e-7
   images_ref.py variants                  the CPU against itself on the eight frames: other batch sizes, unpacked query/key/value
 The six clips were fixed before any port result existed: 493 frames, 37,961 points."""
-import sys, time; from pathlib import Path
+import os, sys, time; from pathlib import Path
 import numpy as np, torch; from safetensors.torch import save_file, load_file
-T = Path('GEM-X-trial'); S = T / 'step3'; torch.set_grad_enabled(False)
+T = Path(os.environ['GEMX_TRIAL']); S = T / 'step3'; torch.set_grad_enabled(False)
 from gem.common.pose2d import load_native77_detector; from gem.common.pose2d import native77 as N; from gem.common.backbones import dinov3 as D
 from gem.pose.api import load_pose_checkpoint; from gem.pose.data.crop import prepare_pose_batch
 from gem.inference.body_video import load_body_video_config, body_release; from gem.inference.video import VideoFrames

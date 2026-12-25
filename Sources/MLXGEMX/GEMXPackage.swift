@@ -91,16 +91,20 @@ public final class GEMXPackage: ModelPackage {
 }
 
 extension GEMXPackage {
+    /// What a clip made with NVIDIA's weights says about their terms, for a host to repeat.
+    public nonisolated static let credit = MotionClip.Credit.gemx
+
     public nonisolated static var registration: PackageRegistration { .of(GEMXPackage.self) }
 
     public nonisolated static var manifest: PackageManifest {
         PackageManifest(
             license: LicenseDeclaration(
-                weightLicense: .nvidiaOpenModel, additionalWeightLicenses: [.dinov3, .apache2], portCodeLicense: .apache2,
+                weightLicense: .nvidiaOpenModel, additionalWeightLicenses: [.dinov3, .sam, .apache2], portCodeLicense: .apache2,
                 notices: [
-                    LicenseNotice(text: "Licensed by NVIDIA Corporation under the NVIDIA Open Model License. The weights are fetched from NVIDIA's own page and converted on this Mac, never passed on.", display: .informational, license: .nvidiaOpenModel,
+                    LicenseNotice(text: "Licensed by NVIDIA Corporation under the NVIDIA Open Model License. The weights are fetched from NVIDIA's own page and converted on the user's Mac, never passed on.", display: .informational, license: .nvidiaOpenModel,
                                   termsURL: "https://www.nvidia.com/en-us/agreements/enterprise-software/nvidia-open-model-license/"),
                     LicenseNotice(text: "Built with DINOv3. Both of GEM-X's image models are further-trained versions of Meta's DINOv3.", display: .informational, license: .dinov3, termsURL: "https://ai.meta.com/resources/models-and-libraries/dinov3-license/"),
+                    LicenseNotice(text: "Meta's SAM License is kept to as well: the image models may come from SAM 3D Body, which NVIDIA doesn't state. Not for military or warfare purposes, nuclear industries or applications, espionage, or the development or use of guns or illegal weapons.", display: .informational, license: .sam, termsURL: "https://github.com/facebookresearch/sam-3d-body/blob/main/LICENSE"),
                 ]),
             provenance: Provenance(sourceRepo: Conversion.repo, revision: Conversion.revision, tier: 3),
             requirements: RequirementsManifest(footprints: footprints, requiredBackends: [.metalGPU], os: OSRequirement(minMacOS: SemanticVersion(major: 26, minor: 0, patch: 0)), chipFloor: nil, processEnvironment: ["MLX_ENABLE_TF32": "0"]),

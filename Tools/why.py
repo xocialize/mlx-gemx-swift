@@ -1,9 +1,9 @@
 """Where NVIDIA's 32-bit result leaves its 64-bit one with a still camera."""
-import torch, sys; from safetensors.torch import load_file; torch.set_grad_enabled(False)
+import os, sys, torch; from safetensors.torch import load_file; torch.set_grad_enabled(False)
 from gem.common.geometry.rotations import *; import torch.nn.functional as F
 import gem.motion.codec.world as W
 for n in sys.argv[1:]:
-    r = load_file(f'GEM-X-trial/step2/ref/{n}.safetensors'); gv, c, cam, v = r['dec_global_orient_gv'], r['dec_global_orient'], r['cam_angvel'], r['dec_local_transl_vel']; still = bool((cam == torch.tensor([1., 0, 0, 0, 1, 0])).all())
+    r = load_file(f"{os.environ['GEMX_TRIAL']}/step2/ref/{n}.safetensors"); gv, c, cam, v = r['dec_global_orient_gv'], r['dec_global_orient'], r['cam_angvel'], r['dec_local_transl_vel']; still = bool((cam == torch.tensor([1., 0, 0, 0, 1, 0])).all())
     seen = {}; gs = W.gaussian_smooth; W.gaussian_smooth = lambda x, **k: (seen.update(turn=x.clone()), gs(x, **k))[1]
     a = W.rollout_world(gv.clone(), v, c, cam); ta = seen['turn']; b = W.rollout_world(gv.double(), v.double(), c.double(), cam.double()); tb = seen['turn']
     old = torch.linalg.cross; zero = lambda x, **k: gs(torch.zeros_like(x), **k); W.gaussian_smooth = zero; z = W.rollout_world(gv.clone(), v, c, cam); W.gaussian_smooth = gs

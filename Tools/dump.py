@@ -1,8 +1,8 @@
 """Step 2 of the port plan: NVIDIA's code on the CPU, one clip at a time, with every stage kept.  dump.py -> ref/<clip>.safetensors
 38 saved runs (14 films x 2 lenses, 10 real clips) from their saved inputs, then three made from them: 'long' = the ten real clips one after the other (1500 frames, all with the first one's lens), 'two' and 'one' frame(s).
 f64_*: everything after the network once more in 64-bit floats, by NVIDIA's own functions, to see how much of a difference is NVIDIA's own rounding. nudge: NVIDIA's 32-bit foot step again with its input moved by one part in ten million."""
-import sys, torch, numpy as np; from pathlib import Path; from safetensors.torch import save_file
-T = Path('GEM-X-trial'); S = T / 'step2'; torch.set_grad_enabled(False); torch.manual_seed(0)
+import os, sys, torch, numpy as np; from pathlib import Path; from safetensors.torch import save_file
+T = Path(os.environ['GEMX_TRIAL']); S = T / 'step2'; torch.set_grad_enabled(False); torch.manual_seed(0)
 from gem.inference.body_video import load_body_video_config
 from gem.inference.motion import load_predictor
 from gem.motion.postprocess.api import SomaContactPostprocessor, PostprocessBody

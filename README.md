@@ -1,10 +1,29 @@
 # mlx-gemx-swift
 
-NVIDIA [GEM-X](https://github.com/NVlabs/GEM-X) (video of a person to body motion) in Swift on MLX. So far this is **steps 2 to 8 of the port plan** (bridge
-AB-P-0022): from a video file to a `.vrma` clip that VRM programs play, on the command line (`gemx`) and as an MLXEngine package (`MLXGEMX`). The package answers the engine's `motionCapture` capability (contract 1.72.0, mlx-engine-swift 0.88.0, which isn't released yet: see step 7).
+NVIDIA [GEM-X](https://github.com/NVlabs/GEM-X) in Swift on MLX: a video of one person, up to 60 seconds, to the motion of their body as a VRM Animation clip (`.vrma`), which VRM programs
+play. It runs on the command line (`gemx`) and as an [MLXEngine](https://github.com/xocialize/mlx-engine-swift) package (`MLXGEMX`), which answers the engine's `motionCapture` capability (contract
+1.72.0, mlx-engine-swift 0.88.0). For [Gaea](https://github.com/xocialize-code/gaea) there is a plugin: [gaea-plugin-gem-x](https://github.com/xocialize-code/gaea-plugin-gem-x).
 
-Local and unpublished, with no remote: who owns the port, and the terms of the model weights, are still open. **The code is Apache-2.0,** the most open licence it can have, since most of it is translated from Apache-2.0 code (NOTICE).
-`Sources/TorchCheckpoint` is wholly our own and may also be used under MIT. The weights are not part of this package and keep NVIDIA's and Meta's terms.
+- **Speed and memory:** 1.3 s for each second of 1080p video on an M5 Max, 4.1 GB at most.
+- **How close:** joints 5.2 and 5.6 cm off on average, on two sets of films whose motion is known.
+- **What it doesn't do:** fingers, a face, a camera that moves, or more than one person at a time. Somebody sitting on the floor comes out about 10 cm too high. [Limits](#limits) has the rest.
+- **It needs** macOS 26 and Apple silicon, and 10.8 GB on the disk for the weights.
+
+## Licences
+
+**The code is Apache-2.0,** the most open licence it can have, since most of it is translated from Apache-2.0 code (`NOTICE`). `Sources/TorchCheckpoint` is wholly our own and may also be used under MIT.
+
+**The weights are not part of this package.** They are fetched from [NVIDIA's own page](https://huggingface.co/nvidia/GEM-X) and converted on the user's Mac, and three sets of terms come with them:
+
+| Terms | Why | In short |
+|---|---|---|
+| [NVIDIA Open Model License](https://www.nvidia.com/en-us/agreements/enterprise-software/nvidia-open-model-license/) | GEM-X is NVIDIA's | Commercial use is allowed. Whoever passes the weights on passes on the licence and its notice |
+| [DINOv3 License](https://ai.meta.com/resources/models-and-libraries/dinov3-license/) | Both image models are further-trained versions of Meta's DINOv3 | "Built with DINOv3" is shown. No military, weapons, nuclear or espionage use |
+| [SAM License](https://github.com/facebookresearch/sam-3d-body/blob/main/LICENSE) | The image models may come from Meta's SAM 3D Body. NVIDIA doesn't state it, so this is kept to in case | The same uses are ruled out |
+
+Each clip says that it is AI-generated and carries these terms (`MotionClip.Credit.gemx`). This is our reading, not legal advice; the licences themselves count. This project is not affiliated with or endorsed by NVIDIA or Meta.
+
+## What is in it
 
 | Target | What it does |
 |---|---|
@@ -16,6 +35,9 @@ Local and unpublished, with no remote: who owns the port, and the terms of the m
 | `GEMXConvert`, `TorchCheckpoint` | NVIDIA's files, checked and made into safetensors in 16 or 32 bits, on the user's Mac |
 | `MLXGEMX` | The engine package: weights, progress, cancelling, memory |
 | `gemx-smoke` | The checks against NVIDIA's code |
+
+The rest of this file is the record of how the port was checked, step by step, with the limits set beforehand and what missed them. "The plan" is our own port plan, and numbers such as AB-P-0022
+are records of ours; neither is public. "The trial" is a folder with NVIDIA's Python version, the test films and its results, which isn't public either.
 
 ## Step 2: the motion model and the geometry
 
@@ -180,7 +202,7 @@ An avatar without an upper chest (such as the sample Seed-san) loses that bone's
 
 The checks notice mistakes: neighbouring keys on opposite sides, the old way of taking signs at a half turn, the numbers of a turn in the wrong order, and a neck that ignores its second joint each fail a unit test; an arm 0.02° off and contacts one frame late fail `clip_check.py`.
 
-**Who made it:** the file says it is AI-generated and names the model (`asset.extras.mes`, as MES's Mesh profile does). It has places for a licence, a notice and an attribution (`MotionClip.Credit`), and `gemx` leaves them empty: the terms of the weights aren't settled.
+**Who made it:** the file says it is AI-generated and names the model (`asset.extras.mes`, as MES's Motion profile asks), with the licence, notice and attribution of NVIDIA's weights there and in `asset.copyright` (`MotionClip.Credit.gemx`).
 
 ## Step 6: 16 bits and the engine package
 
@@ -272,7 +294,7 @@ swift build -c release --product gemx-smoke && .build/release/gemx-smoke convert
 .build/release/gemx-smoke eight; .build/release/gemx-smoke clips; .build/release/gemx-smoke flips   # the first two report the missed limits as FAIL
 ```
 
-The reference results are in the trial folder (`GEM-X-trial/step2`, or `$GEMX_REF`), made with the trial's Python by `Tools/dump.py`, `skeleton_table.py`
+`GEMX_REF` names the folder with the reference results (the trial's `step2`; without it `GEM-X-trial/step2` here), and `GEMX_TRIAL` the trial's folder for the scripts in `Tools`. They are made with the trial's Python by `Tools/dump.py`, `skeleton_table.py`
 and `rules_ref.py`, in that order, in `GEM-X-trial/step3` by `Tools/images_ref.py` (its first lines say how), and in `step4` by `Tools/video_ref.py`. The scores need the trial's converter and the Animation Studio (`step4/convert.py`, `step1/score.sh`). `swift test` covers what needs none of NVIDIA's files.
 
 ## Limits

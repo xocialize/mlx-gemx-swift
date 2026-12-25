@@ -27,7 +27,8 @@ private let clip = Video(format: .mp4, data: Data(), durationSeconds: 10)
 
 @Test func licencesAreDeclaredAndAdmitted() async throws {
     let l = GEMXPackage.manifest.license
-    #expect(l.weightLicenses == [.nvidiaOpenModel, .dinov3, .apache2] && l.portCodeLicense == .apache2 && l.missingRequiredDisplayNotices.isEmpty)
+    #expect(l.weightLicenses == [.nvidiaOpenModel, .dinov3, .sam, .apache2] && l.portCodeLicense == .apache2 && l.missingRequiredDisplayNotices.isEmpty)
+    #expect(l.notices?.compactMap(\.license) == [.nvidiaOpenModel, .dinov3, .sam] && GEMXPackage.credit.license == SPDXLicense.nvidiaOpenModel.identifier)
     _ = try await MLXServeEngine(policy: .permissiveOnly, licenseEnforcement: .blocking).register(GEMXPackage.registration, configuration: GEMXConfiguration())
 }
 

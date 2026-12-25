@@ -6,7 +6,7 @@ import sys, os, json
 from concurrent.futures import ProcessPoolExecutor
 from pathlib import Path
 sys.dont_write_bytecode = True
-KIMODO = Path(os.environ.get('KIMODO_TO_VRMA', 'kimodo-to-vrma')); sys.path.insert(0, str(KIMODO))
+KIMODO = Path(os.environ['KIMODO_TO_VRMA']); sys.path.insert(0, str(KIMODO))
 import numpy as np, kimodo_to_vrma as kv, verify_vrma as vv
 from scipy.spatial.transform import Rotation
 from safetensors.numpy import load_file

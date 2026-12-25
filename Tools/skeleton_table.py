@@ -2,8 +2,8 @@
 So four small tables give exactly what the 52 MB of files give; only the last step (the nearest turn to a 3x3 sum) is not a straight line.  -> skeleton.safetensors (Apache-2.0, as SOMA)
   rest (129, 78, 3) joint positions, m | sums (129, S, 3, 3) and first, second (129, S, 3): for each of the S bones that have children, sum of new x old mesh points round the joint, and the first two points
 In every table row 0 is the average body and rows 1..128 are what one unit of each body number adds."""
-import torch, numpy as np; from pathlib import Path; from safetensors.torch import save_file, load_file
-T = Path('GEM-X-trial'); S = T / 'step2'; torch.set_grad_enabled(False)
+import os, torch, numpy as np; from pathlib import Path; from safetensors.torch import save_file, load_file
+T = Path(os.environ['GEMX_TRIAL']); S = T / 'step2'; torch.set_grad_enabled(False)
 from gem.common.soma import SomaFixedGs1BodyAdapter, SomaRuntimeConfig
 soma = SomaFixedGs1BodyAdapter(SomaRuntimeConfig(data_root=str(T / 'assets/soma'), device='cpu', lod='xlo', mode='warp', apply_correctives=False, enable_procedural_transforms=True, procedural_reference='runtime')).runtime
 st, im = soma.xlo_skeleton_transfer, soma.identity_model; D = torch.float64

@@ -57,16 +57,28 @@ public struct MotionClip: Sendable {
         return Rotation.matrix(Quat(w, way.x, way.y, way.z))
     }
 
-    /// What has to be said about who made it. The terms come from whoever runs the model: this package takes no view on them.
+    /// What a file says about who made it and under whose terms. `gemx` is what is true of NVIDIA's weights, and what a clip carries unless told otherwise.
     public struct Credit: Sendable {
         public var model: String, license: String?, notice: String?, attribution: String?
         public init(model: String = "NVIDIA GEM-X", license: String? = nil, notice: String? = nil, attribution: String? = nil) {
             self.model = model; self.license = license; self.notice = notice; self.attribution = attribution
         }
+
+        /// The terms of GEM-X's weights. None of the three asks for a mark on what the model makes; a clip has it so that whoever gets the clip knows.
+        /// SAM's terms are kept to in case the image models come from SAM 3D Body, which NVIDIA doesn't state.
+        public static let gemx = Credit(
+            license: "LicenseRef-NVIDIA-Open-Model",
+            notice: "GEM-X is licensed by NVIDIA Corporation under the NVIDIA Open Model License: commercial use is allowed. "
+                + "Built with DINOv3: its image models are further-trained versions of Meta's DINOv3, under the DINOv3 License "
+                + "(ai.meta.com/resources/models-and-libraries/dinov3-license). They may also come from Meta's SAM 3D Body, which NVIDIA "
+                + "doesn't state, so keep to the SAM License as well: not for military or warfare purposes, nuclear industries or "
+                + "applications, espionage, or the development or use of guns or illegal weapons. The weights are fetched from NVIDIA's own "
+                + "page and converted on the user's Mac, never passed on.",
+            attribution: "Licensed by NVIDIA Corporation under the NVIDIA Open Model License. Built with DINOv3")
     }
 
     /// The .vrma: a glTF 2.0 binary with the bones as nodes that rest unturned in the T-pose, and a key for every frame.
-    public func vrma(name: String, credit: Credit = Credit()) throws -> Data {
+    public func vrma(name: String, credit: Credit = .gemx) throws -> Data {
         let table = Self.bones, n = hips.count
         guard n > 0 else { throw CocoaError(.fileWriteUnknown, userInfo: [NSLocalizedDescriptionKey: "a clip needs a frame"]) }
         let keys = n == 1 ? [0, 0] : Array(0 ..< n)  // a single picture is held: a player that loops one key divides by a length of nought
@@ -90,7 +102,7 @@ public struct MotionClip: Sendable {
         }
         let credits = [credit.attribution, credit.license].compactMap { $0 }
         let file = GLTF(
-            asset: .init(copyright: credits.isEmpty ? nil : credits.joined(separator: "; "), extras: .init(mes: .init(ai_generated: true, model: credit.model, license: credit.license, notice: credit.notice, attribution: credit.attribution))),
+            asset: .init(copyright: credits.isEmpty ? nil : credits.joined(separator: ". "), extras: .init(mes: .init(ai_generated: true, model: credit.model, license: credit.license, notice: credit.notice, attribution: credit.attribution))),
             nodes: nodes, animations: [.init(name: name, samplers: samplers, channels: channels)], accessors: accessors, bufferViews: views, buffers: [.init(byteLength: bin.count)],
             extensions: .init(VRMC_vrm_animation: .init(humanoid: .init(humanBones: Dictionary(uniqueKeysWithValues: table.indices.map { (table[$0].name, .init(node: $0)) })))))
         var json = try Self.encoder.encode(file)
