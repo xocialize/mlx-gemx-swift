@@ -6,16 +6,23 @@ import MLXNN
 
 // The motion model (gem/motion/network): 12 layers, 512 wide, 8 heads. Exact GELU everywhere but in the layers' own MLPs.
 
+// It runs on the processor, so its activations are plain operations with MLXNN's formulas. MLXNN's own are `compile`d: on
+// the processor MLX then builds a library while running and loads it, which macOS refuses in a signed app with the hardened
+// runtime (a Gaea plugin's worker), and the process ends.
+private func plainSilu(_ x: MLXArray) -> MLXArray { x * sigmoid(x) }
+private func plainGelu(_ x: MLXArray) -> MLXArray { x * (1 + erf(x / sqrt(2))) / 2 }
+private func plainGeluApproximate(_ x: MLXArray) -> MLXArray { 0.5 * x * (1 + tanh(sqrt(2 / Float.pi) * (x + 0.044715 * x ** 3))) }
+
 final class Projection: Module {
     let fc1: Linear, fc2: Linear, approximate: Bool
     init(_ input: Int, _ hidden: Int, _ output: Int, approximate: Bool = false) { fc1 = Linear(input, hidden); fc2 = Linear(hidden, output); self.approximate = approximate }
-    func callAsFunction(_ x: MLXArray) -> MLXArray { let h = fc1(x); return fc2(approximate ? geluApproximate(h) : gelu(h)) }
+    func callAsFunction(_ x: MLXArray) -> MLXArray { let h = fc1(x); return fc2(approximate ? plainGeluApproximate(h) : plainGelu(h)) }
 }
 
 final class SmoothPair: Module {
     let first: Linear, second: Linear
     init(_ input: Int, _ width: Int) { first = Linear(input, width); second = Linear(width, width) }
-    func callAsFunction(_ x: MLXArray) -> MLXArray { second(silu(first(x))) }
+    func callAsFunction(_ x: MLXArray) -> MLXArray { second(plainSilu(first(x))) }
 }
 
 final class ScaledInput: Module {
