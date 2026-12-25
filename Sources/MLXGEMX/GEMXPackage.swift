@@ -62,7 +62,7 @@ public final class GEMXPackage: ModelPackage {
                 motion: Motion(data: try m.vrma(name: "motion"), fps: VideoFile.rate, frames: n, bones: MotionClip.bones.map(\.name)),
                 contacts: try JSONDecoder().decode(MotionContacts.self, from: try m.contactsFile()), span: .seconds(start, r.end ?? seconds(n)),
                 fieldOfViewDegrees: r.fieldOfViewDegrees ?? job.lens.across, fieldOfViewAssumed: r.fieldOfViewDegrees == nil,
-                lost: Self.spans(made.person.doubtful).map { .seconds(seconds($0[0]), min(seconds($0[1] + 1), r.end ?? .infinity)) }, severalPeople: job.several)
+                lost: Self.spans(made.person.doubtful).map { .seconds(seconds($0[0]), min(seconds($0[1] + 1), r.end ?? .infinity)) }, severalPeople: job.several, cutFound: !job.cuts.isEmpty)
             tell(.motion, n, n)
             return out
         } catch Person.Problem.nobody {
@@ -86,8 +86,8 @@ public final class GEMXPackage: ModelPackage {
         if let f = r.fieldOfViewDegrees, !(1 ... 170).contains(f) { throw no("fieldOfViewDegrees must be between 1 and 170") }
     }
 
-    /// What it can do. It doesn't notice cuts: after one it may follow somebody else.
-    public nonisolated static let controls = MotionCaptureControls(maxSeconds: Double(VideoFile.longest) / VideoFile.rate, cameras: [.still], subject: true, fieldOfView: true, fingers: false, contacts: true, worldPath: true, cuts: false, deterministic: true)
+    /// What it can do. It notices hard cuts and says so, but doesn't start afresh after one: it may then follow somebody else.
+    public nonisolated static let controls = MotionCaptureControls(maxSeconds: Double(VideoFile.longest) / VideoFile.rate, cameras: [.still], subject: true, fieldOfView: true, fingers: false, contacts: true, worldPath: true, cuts: true, deterministic: true)
 }
 
 extension GEMXPackage {

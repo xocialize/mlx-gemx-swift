@@ -34,6 +34,7 @@ if !jobs.isEmpty {
             let m = r.motion
             try m.vrma(name: j.name).write(to: out.appending(path: j.name + ".vrma")); try m.contactsFile().write(to: out.appending(path: j.name + ".contacts.json"))
             if numbers { try r.write(to: out.appending(path: j.name + ".safetensors")) }
+            if !j.cuts.isEmpty { print("\(j.name): not one shot, a new one starts in frame \(j.cuts.map(String.init).joined(separator: ", ")); after that it may be somebody else who is followed") }
             print("\(j.name): started in frame \(r.person.start)" + (r.person.doubtful.isEmpty ? "" : ", may have lost the person in \(r.person.doubtful.count) of \(j.video.count) frames: \(ranges(r.person.doubtful))") + (r.clip.usedOwnDistance ? "" : ", distance from the 2D points"))
         }
     } catch { stop("\(error)") }

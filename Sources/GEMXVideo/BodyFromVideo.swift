@@ -43,14 +43,16 @@ public struct BodyFromVideo: Sendable {
         public var boxes: [Float]?
         /// Others are in view.
         public var several = false
+        /// The first frame of each new shot, if the video isn't one shot. After a cut it may be somebody else who is followed.
+        public var cuts: [Int] = []
         /// - Parameters:
         ///   - start, end: the part of the video to read, in seconds. Left out: all of it.
         ///   - point: on the person to follow, with its time in seconds of the video. Left out: whoever is largest.
         public init(_ url: URL, from start: Double = 0, to end: Double? = nil, point: (time: Double, x: Double, y: Double)? = nil, upAndDown: Double? = nil, across: Double? = nil, boxes: [Float]? = nil, progress: (Int, Int) -> Void = { _, _ in }) async throws {
-            var all: [Int: [[Double]]] = [:]
-            let video = try await VideoFile(url, from: start, to: end, progress: progress) { t, p in if boxes == nil { let e = try Person.everybody(in: p); all[t] = e.isEmpty ? nil : e } }
+            var all: [Int: [[Double]]] = [:], shots = Cuts()
+            let video = try await VideoFile(url, from: start, to: end, progress: progress) { t, p in shots.add(t, p); if boxes == nil { let e = try Person.everybody(in: p); all[t] = e.isEmpty ? nil : e } }
             for t in video.times.indices.dropFirst() where video.times[t] == video.times[t - 1] { all[t] = all[t - 1] }  // the same picture shown again
-            several = Person.several(all, frames: video.count)
+            several = Person.several(all, frames: video.count); cuts = shots.found
             let seen = Person.chosen(all, at: point.map { Person.Point(frame: min(max(Int((($0.time - start) * VideoFile.rate).rounded()), 0), video.count - 1), x: $0.x, y: $0.y) }, width: Double(video.width), height: Double(video.height))
             if boxes == nil && seen.isEmpty { throw Person.Problem.nobody }
             name = url.deletingPathExtension().lastPathComponent; self.seen = seen; self.boxes = boxes; self.video = video

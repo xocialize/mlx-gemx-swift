@@ -9,6 +9,7 @@
 //   parts            each part fed NVIDIA's own input        eight     step 1's eight frames, from cut-out to points and features
 //   clips            six whole clips, through to the joints flips     how many points move when the cut-outs are moved by 1e-7
 //   video            step 4's parts: cut-outs, squares, the frame somebody is found in (results from Tools/video_ref.py, in step4)
+//   cuts VIDEO ...  where each video changes to another shot, and what looking for that costs
 //   weights FROM OUT [--32]  NVIDIA's files, checked and converted as the engine package does it, in 16 bits
 //   engine ...       the engine package through a real MLXServeEngine: see Engine.swift
 //   nudged WEIGHTS OUT film ...  how far the joints move when the pictures change by next to nothing
@@ -112,6 +113,7 @@ print("\(saved.count) saved runs and \(refs.count - saved.count) made from them;
 func theirs(_ r: Ref) throws -> Skeleton { Skeleton(offsets: Array(try r.points("offsets").dropFirst()), orient: table.orient) }
 
 if mode == "video" { try await videoParts(); finish() }
+if mode == "cuts" { try await cutsIn(Array(args.dropFirst())); exit(0) }
 if mode == "odd" { try await oddFiles(); finish() }
 if mode == "raw" { try fromRaw(); finish() }
 if mode == "clip" { let p = Array(args.dropFirst()); guard p.count == 2 else { print("clip FOLDER OUT"); exit(2) }; try writeClips(URL(fileURLWithPath: p[0]), URL(fileURLWithPath: p[1])); finish() }

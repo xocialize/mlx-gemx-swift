@@ -47,7 +47,7 @@ private let clip = Video(format: .mp4, data: Data(), durationSeconds: 10)
 @Test func saysWhatItCanDo() throws {
     let s = try #require(GEMXPackage.manifest.surfaces.first), c = try #require(s.motionCaptureControls)
     #expect(GEMXPackage.manifest.surfaces.count == 1 && s.capability == .motionCapture && s.controlsMatchCapability && c.declarationProblems.isEmpty)
-    #expect(c.maxSeconds == 60 && c.cameras == [.still] && c.subject && c.fieldOfView && c.contacts && c.worldPath && !c.fingers && !c.cuts)
+    #expect(c.maxSeconds == 60 && c.cameras == [.still] && c.subject && c.fieldOfView && c.contacts && c.worldPath && c.cuts && !c.fingers)
 }
 
 @Test func refusesWhatItCantDo() throws {
