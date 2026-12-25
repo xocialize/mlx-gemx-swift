@@ -1,3 +1,6 @@
+// Copyright 2026 Xocialize LLC
+// SPDX-License-Identifier: MIT OR Apache-2.0
+
 import Foundation
 
 /// Writes tensors as a safetensors file (an 8-byte header length, a JSON header, then the packed data), streaming the

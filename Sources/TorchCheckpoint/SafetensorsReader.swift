@@ -1,3 +1,6 @@
+// Copyright 2026 Xocialize LLC
+// SPDX-License-Identifier: MIT OR Apache-2.0
+
 // Reads a safetensors file as data: the JSON header's table, and each tensor's bytes from a memory-mapped file.
 
 import Foundation

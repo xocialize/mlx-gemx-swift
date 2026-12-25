@@ -20,6 +20,6 @@ instead of a mesh; clips are 30 frames a second only; the image models keep only
 NVIDIA's weights and statistics are under NVIDIA's own terms and are not part of this repository, nor is anything made
 from them. The converter reads them on the user's Mac.
 
-Sources/TorchCheckpoint is our own code, copied from mlx-flito-swift @ 5fb796f. That repository's LICENSE puts all of its code under the
-Apple Sample Code License. These files are not a translation of Apple's code, but the licence they carry here has to be
-settled with that repository's owner before this package is published.
+Sources/TorchCheckpoint is Xocialize LLC's own code and contains nothing of the projects above. It may be used under the MIT
+licence (Sources/TorchCheckpoint/LICENSE-MIT) or the Apache License 2.0 (LICENSE), whichever you prefer. The same files are
+also in mlx-flito-swift (this copy is from 5fb796f), under that repository's own licence.

@@ -1,3 +1,6 @@
+// Copyright 2026 Xocialize LLC
+// SPDX-License-Identifier: MIT OR Apache-2.0
+
 import Foundation
 
 /// A value read from a pickle stream. Nothing in a pickle is ever executed: a `GLOBAL` becomes a `.global` name, and

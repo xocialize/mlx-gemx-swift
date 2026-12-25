@@ -1,3 +1,6 @@
+// Copyright 2026 Xocialize LLC
+// SPDX-License-Identifier: MIT OR Apache-2.0
+
 import Foundation
 
 /// A read-only view of the zip archive `torch.save` writes (PyTorch's "zip" serialization). Only stored (method 0)

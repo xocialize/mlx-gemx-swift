@@ -4,7 +4,8 @@ NVIDIA [GEM-X](https://github.com/NVlabs/GEM-X) (video of a person to body motio
 AB-P-0022): the two image models, the motion model, and the geometry that turns its output into a moving skeleton. It starts from cut-outs of the person.
 Finding the person in a video, cutting them out, and writing a clip are not here yet.
 
-Local and unpublished, with no remote: who owns the port and which licences are accepted is still open. Until then the LICENSE and its copyright line are placeholders.
+Local and unpublished, with no remote: who owns the port, and the terms of the model weights, are still open. **The code is Apache-2.0,** the most open licence it can have, since most of it is translated from Apache-2.0 code (NOTICE).
+`Sources/TorchCheckpoint` is wholly our own and may also be used under MIT. The weights are not part of this package and keep NVIDIA's and Meta's terms.
 
 | Target | What it does |
 |---|---|

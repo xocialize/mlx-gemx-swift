@@ -8,7 +8,7 @@ import PackageDescription
 //   • GEMXNetwork — the 12-layer motion model on MLX
 //   • GEMXImages — the 2D-point model and the pose model on MLX: DINOv3 ViT-H/16+ twice, each with its own small head
 //   • GEMXConvert — NVIDIA's checkpoint and statistics → safetensors on the user's Mac, never mirrored
-//   • TorchCheckpoint — reads `.ckpt` files as data; our own code, copied from mlx-flito-swift @ 5fb796f
+//   • TorchCheckpoint — reads `.ckpt` files as data; our own code (MIT or Apache-2.0), also in mlx-flito-swift
 //   • gemx-smoke — the parity gates against results of NVIDIA's own code (Tools/dump.py)
 let package = Package(
     name: "mlx-gemx-swift",
@@ -24,7 +24,7 @@ let package = Package(
         .package(url: "https://github.com/xocialize/mlx-swift", "0.33.2" ..< "0.34.0"),
     ],
     targets: [
-        .target(name: "TorchCheckpoint"),
+        .target(name: "TorchCheckpoint", exclude: ["LICENSE-MIT"]),
         .target(name: "GEMXMotion"),
         .target(name: "GEMXConvert", dependencies: ["TorchCheckpoint"]),
         .target(

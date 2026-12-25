@@ -1,3 +1,6 @@
+// Copyright 2026 Xocialize LLC
+// SPDX-License-Identifier: MIT OR Apache-2.0
+
 import Foundation
 
 /// A PyTorch zip checkpoint (`torch.save`, Lightning `.ckpt`) read as data: the pickled object tree with every tensor
