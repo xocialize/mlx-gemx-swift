@@ -102,6 +102,7 @@ func theirs(_ r: Ref) throws -> Skeleton { Skeleton(offsets: Array(try r.points(
 
 if mode == "video" { try await videoParts(); finish() }
 if mode == "odd" { try await oddFiles(); finish() }
+if mode == "raw" { try fromRaw(); finish() }
 if ["stages", "parts", "eight", "clips", "flips"].contains(mode) { try images(mode); finish() }
 
 if mode == "skeleton" || mode == "all" {

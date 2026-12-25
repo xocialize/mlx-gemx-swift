@@ -24,16 +24,20 @@ public struct BodyFromVideo: Sendable {
         public var person: Person, seen: [Int: [Double]], lens: Lens, features: [Float], contacts: [[Double]], clip: Tidy.Clip
     }
     public struct Job {
-        public let name: String, video: VideoFile, seen: [Int: [Double]], lens: Lens
+        public let name: String, video: any Pictures, seen: [Int: [Double]], lens: Lens
         /// The squares to use instead of finding and following somebody.
         public var boxes: [Float]?
         public init(_ url: URL, upAndDown: Double? = nil, boxes: [Float]? = nil) async throws {
             var seen: [Int: [Double]] = [:]
-            video = try await VideoFile(url) { t, p in if boxes == nil { seen[t] = try Person.largest(in: p) } }
+            let video = try await VideoFile(url) { t, p in if boxes == nil { seen[t] = try Person.largest(in: p) } }
             if boxes == nil && seen.isEmpty { throw Person.Problem.nobody }
             for t in video.times.indices.dropFirst() where video.times[t] == video.times[t - 1] { seen[t] = seen[t - 1] }  // the same picture shown again
-            name = url.deletingPathExtension().lastPathComponent; self.seen = seen; self.boxes = boxes
+            name = url.deletingPathExtension().lastPathComponent; self.seen = seen; self.boxes = boxes; self.video = video
             lens = Lens(width: video.width, height: video.height, upAndDown: upAndDown)
+        }
+        /// Pictures from elsewhere, with where somebody was seen in them.
+        public init(_ pictures: any Pictures, name: String, seen: [Int: [Double]], upAndDown: Double? = nil, boxes: [Float]? = nil) {
+            self.name = name; video = pictures; self.seen = seen; self.boxes = boxes; lens = Lens(width: pictures.width, height: pictures.height, upAndDown: upAndDown)
         }
     }
 

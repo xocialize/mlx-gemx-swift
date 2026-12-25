@@ -8,6 +8,8 @@ This is a translation to Swift, with changes, of parts of these projects, all li
       -> Sources/GEMXNetwork, and Conditions, Decoder, FootStep, Rotation and Smoothing in Sources/GEMXMotion
     gem/common/{backbones,pose2d}, gem/pose/{heads,conditioning}
       -> Sources/GEMXImages, and Heatmaps in Sources/GEMXMotion
+    the size, scale and colours of the cut-outs in gem/common/pose2d/native77.py and gem/pose/data/crop.py
+      -> Sources/GEMXVideo/CutOut.swift
   Hugging Face Transformers (models/dinov3_vit), Copyright 2025 Meta AI and The HuggingFace Inc. team:
       -> Sources/GEMXImages/ImageEncoder.swift
   SOMA-X (py-soma-x 0.3.3), Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES:
@@ -15,7 +17,8 @@ This is a translation to Swift, with changes, of parts of these projects, all li
       -> Sources/GEMXMotion/Skeleton.swift, which works from tables made out of SOMA's body files (Tools/skeleton_table.py)
 
 Main changes: the geometry runs in 64-bit instead of 32-bit floats; the skeleton is worked out from four small tables
-instead of a mesh; clips are 30 frames a second only; the image models keep only what the motion model reads.
+instead of a mesh; clips are 30 frames a second only; the image models keep only what the motion model reads; the person
+is found by Apple's Vision and followed by their own points instead of by NVIDIA's detector; the camera is taken as still.
 
 NVIDIA's weights and statistics are under NVIDIA's own terms and are not part of this repository, nor is anything made
 from them. The converter reads them on the user's Mac.

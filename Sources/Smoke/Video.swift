@@ -60,3 +60,32 @@ func oddFiles() async throws {
         } catch { print("\(f): refused: \(error)") }
     }
 }
+
+/// Pictures from a file of tightly packed BGRA, as OpenCV read them.
+struct RawPictures: Pictures {
+    let width: Int, height: Int, data: Data
+    var count: Int { data.count / (4 * width * height) }
+    func picture(_ t: Int) -> CVPixelBuffer {
+        var p: CVPixelBuffer?; CVPixelBufferCreate(nil, width, height, kCVPixelFormatType_32BGRA, nil, &p); CVPixelBufferLockBaseAddress(p!, []); defer { CVPixelBufferUnlockBaseAddress(p!, []) }
+        let to = CVPixelBufferGetBaseAddress(p!)!, row = CVPixelBufferGetBytesPerRow(p!), w = 4 * width
+        data.withUnsafeBytes { d in for y in 0 ..< height { memcpy(to + y * row, d.baseAddress! + (t * height + y) * w, w) } }
+        return p!
+    }
+    func forward(_ range: Range<Int>, _ body: (Int, CVPixelBuffer) throws -> Void) throws { for t in range { try autoreleasepool { try body(t, picture(t)) } } }
+    func backward(_ range: Range<Int>, _ body: (Int, CVPixelBuffer) throws -> Void) throws { for t in range.reversed() { try autoreleasepool { try body(t, picture(t)) } } }
+}
+
+/// The whole way from OpenCV's pictures ($GEMX_RAW/<film>.raw, 1280 x 720), in the squares of NVIDIA's detector and following the person: what is left between Swift and Python when both
+/// read the same pictures.  -> step4/raw-boxes, step4/raw-follow
+func fromRaw() throws {
+    let raw = URL(fileURLWithPath: ProcessInfo.processInfo.environment["GEMX_RAW"]!), run = BodyFromVideo(weights: step4.appending(path: "weights"))
+    let films = try FileManager.default.contentsOfDirectory(atPath: raw.path).filter { $0.hasSuffix(".raw") }.map { String($0.dropLast(4)) }.sorted()
+    let sources = try films.map { RawPictures(width: 1280, height: 720, data: try Data(contentsOf: raw.appending(path: $0 + ".raw"), options: .alwaysMapped)) }
+    let given = try zip(films, sources).map { n, p in BodyFromVideo.Job(p, name: n, seen: [:], upAndDown: 35, boxes: try Data(contentsOf: step4.appending(path: "boxes/\(n).f32")).withUnsafeBytes { Array($0.bindMemory(to: Float.self)) }) }
+    let followed = try zip(films, sources).map { n, p in let r = try Ref("../step4/follow/" + n); return BodyFromVideo.Job(p, name: n, seen: [Int(try r.numbers("start")[0]): try r.numbers("box")], upAndDown: 35) }
+    // `raw boxes NAME`: only in the given squares, -> step4/NAME
+    for (folder, jobs) in args.contains("boxes") ? [(args.last!, given)] : [("raw-boxes", given), ("raw-follow", followed)] {
+        let to = step4.appending(path: folder); try FileManager.default.createDirectory(at: to, withIntermediateDirectories: true)
+        for (j, r) in zip(jobs, try run(jobs, report: { print($0) })) { try r.write(to: to.appending(path: j.name + ".safetensors")) }
+    }
+}

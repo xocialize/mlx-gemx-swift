@@ -1,8 +1,7 @@
 # mlx-gemx-swift
 
-NVIDIA [GEM-X](https://github.com/NVlabs/GEM-X) (video of a person to body motion) in Swift on MLX. So far this is **steps 2 and 3 of the port plan** (bridge
-AB-P-0022): the two image models, the motion model, and the geometry that turns its output into a moving skeleton. It starts from cut-outs of the person.
-Finding the person in a video, cutting them out, and writing a clip are not here yet.
+NVIDIA [GEM-X](https://github.com/NVlabs/GEM-X) (video of a person to body motion) in Swift on MLX. So far this is **steps 2 to 4 of the port plan** (bridge
+AB-P-0022): from a video file to the motion of 77 joints, on the command line (`gemx`). Writing a `.vrma` clip and the engine package are not here yet.
 
 Local and unpublished, with no remote: who owns the port, and the terms of the model weights, are still open. **The code is Apache-2.0,** the most open licence it can have, since most of it is translated from Apache-2.0 code (NOTICE).
 `Sources/TorchCheckpoint` is wholly our own and may also be used under MIT. The weights are not part of this package and keep NVIDIA's and Meta's terms.
@@ -12,6 +11,8 @@ Local and unpublished, with no remote: who owns the port, and the terms of the m
 | `GEMXMotion` | Plain Swift in 64-bit floats, no MLX: conditions, decoding, a build's skeleton, the way through the room, the foot step, and step 1's rules (`Tidy`) |
 | `GEMXImages` | The two image models. 2D points: DINOv3 ViT-H/16+ and two upsampling layers, 77 maps. Pose features: the same architecture with other weights and a six-layer decoder, 1024 numbers |
 | `GEMXNetwork` | The motion model: 12 layers, 512 wide |
+| `GEMXVideo` | Reads a video on a timeline of 30 pictures a second, finds the largest person (Apple's Vision) and follows them by their own points, makes the cut-outs, and joins all of it |
+| `gemx` | That on the command line |
 | `GEMXConvert`, `TorchCheckpoint` | NVIDIA's checkpoints to safetensors, on the user's Mac |
 | `gemx-smoke` | The checks against NVIDIA's code |
 
@@ -102,21 +103,79 @@ files, so the port has none, and the converter refuses a file where it would cou
 
 Left out: NVIDIA's pose model also gives a pose, a build and a camera for each frame. The motion model only reads the 1024 numbers they are made from.
 
-## Running them
+## Step 4: from a video file to joints
+
+The gate from the plan: on the films with known motion, joints at most 5.2 cm off on the nine and 5.6 on the five. Written down before any Swift score: Swift counts as doing what Python does when each
+average is within 0.10 cm of Python's, on the same files.
+
+| Joints off, cm: nine films, five films | Python (step 1) | Swift | Swift further off by |
+|---|---|---|---|
+| NVIDIA's own squares, Swift's reading and cut-out | 5.13, 5.53 | 5.22, 5.64 | 0.09 (met), 0.11 (**missed**) |
+| Finding and following the person | 5.27, 5.57 | 5.36, 5.72 | 0.09 (met), 0.15 (**missed**) |
+| The same, from the original files (Python read re-encoded copies) | | 5.23, 5.60 | -0.04, 0.03 (met) |
+
+**The gate as written:** missed on the copies (5.36, 5.72). On the original files, which is what a user gives, the nine are at 5.23 (missed by 0.03) and the five at 5.60 (at the limit).
+
+**Where the 0.1 cm comes from: how Apple turns the video into pictures.** Given the pictures OpenCV made from the same files, Swift is 0.02 to 0.05 cm *better* than Python in all four averages, so the
+cut-outs, models and following do what Python's do (`gemx-smoke raw`). In NVIDIA's squares, by who read the file:
+
+| | OpenCV's pictures | Apple's | Films worse with Apple's |
+|---|---|---|---|
+| Re-encoded copies | 5.11, 5.50 | 5.22, 5.64 | 13 of 14 |
+| Original files | 5.12, 5.41 | 5.17, 5.49 | 11 of 14 |
+
+The two are equally sharp and in the same place (within 0.005 px, two films); Apple's is about 1 level of 255 brighter. That isn't the reason: 1 level darker scores the same (5.22, 5.64). Which detail does it is not known.
+Apple's reading is kept, because it is the system's own and handles HDR, and on original files the loss is 1 to 1.5 % of the error.
+
+Each new part against step 1's Python (`gemx-smoke video`, `gemx-smoke odd`):
+
+| Part | Limit | Off by |
+|---|---|---|
+| Both cut-outs, 32 squares, also over the picture's edge | 1e-5 | 0 |
+| Squares made from step 1's points, 24 films | 0.001 px | 0 |
+| Vision's box, the frame the following begins in, and the number of frames, 24 films | 1 px, the same | 0, the same |
+| Other formats (15, 24, 29.97 and 60 a second, uneven times, quarter turns, mirrored, HDR): each picture against ffmpeg's `fps=30`, forwards and backwards | the same picture | the same, 12 files |
+
+A video longer than 60 seconds, one with nobody in it, and a file that isn't a video are each refused with a plain message. The walking film in the upright formats is 4.6 to 5.1 cm off (4.7 as it was). HDR here is a copy made from an ordinary film, not one from a phone.
+
+**Following for 45 seconds,** five stock clips, against Apple's detector looking at every frame by itself, and twelve pictures of each looked at:
+
+- A dancer, a boxer, and somebody walking away until they are small: the two boxes overlap in every frame where Apple's detector sees anybody. In the third that is only the first 715 or so of 1,310 frames; in the pictures the following still has them at the end.
+- A breakdancer who walks into an empty street and out again: followed through the floor work; in two of 1,180 frames the boxes don't touch. 129 frames at the two empty ends are said to be doubtful.
+- **An edited video with cuts: the person is lost.** The following begins in the last shot. It is off the person in 965 frames, all of them among the 1,189 of 1,359 that are said to be doubtful. Nobody is looked for again once lost.
+
+Ten real clips: joints 0.2 to 1.5 cm from step 1's Python, 0.55 on average. The largest are the two where Python had read the camera's turns and this takes it as still (1.5 and 1.1).
+
+Speed, with the graphics card to itself, in 32 bits: a minute of 1080 x 1920 video takes 196 s, all told, so 3.3 s for a second of video: 66 ms a frame for the 2D points (one frame at a time, since each square comes from the
+frame before), 40 ms for the pose features, and next to nothing for the rest. A five-second clip takes 17 s. Memory peaks at 6.6 GB, the same for both, since one image model is loaded at a time and a video is never held whole.
+
+## Running it
+
+```bash
+swift build -c release --product gemx
+.build/release/gemx --weights FOLDER --out FOLDER film.mp4 ...      # --fov 35 if the lens is known
+```
+
+`FOLDER` for the weights holds `points`, `pose`, `motion` and `skeleton` (`.safetensors`), as made below. One `.safetensors` a film comes out: each joint's turn, the hips, the resting skeleton, the
+joints' places, and the 2D points and squares they came from (see `Result.write`).
+
+## Running the checks
 
 ```bash
 swift build -c release --product gemx-smoke && .build/release/gemx-smoke convert && .build/release/gemx-smoke all
 .build/release/gemx-smoke convert-images && .build/release/gemx-smoke parts
+.build/release/gemx-smoke video && .build/release/gemx-smoke odd            # step 4's parts; odd needs ffmpeg
 .build/release/gemx-smoke eight; .build/release/gemx-smoke clips; .build/release/gemx-smoke flips   # the first two report the missed limits as FAIL
 ```
 
 The reference results are in the trial folder (`GEM-X-trial/step2`, or `$GEMX_REF`), made with the trial's Python by `Tools/dump.py`, `skeleton_table.py`
-and `rules_ref.py`, in that order, and in `GEM-X-trial/step3` by `Tools/images_ref.py` (its first lines say how). `swift test` covers what needs none of NVIDIA's files.
+and `rules_ref.py`, in that order, in `GEM-X-trial/step3` by `Tools/images_ref.py` (its first lines say how), and in `step4` by `Tools/video_ref.py`. The scores need the trial's converter and the Animation Studio (`step4/convert.py`, `step1/score.sh`). `swift test` covers what needs none of NVIDIA's files.
 
 ## Limits
 
-- One person, 30 frames a second. NVIDIA's code takes other rates before the foot step; this refuses nothing yet, so the caller must resample.
-- The cut-outs come from NVIDIA's code here: 256 x 192 and 256 x 256, normalised. Making them is step 4.
+- One person, the largest in any frame, and up to 60 seconds. Other frame rates are brought to 30 by leaving out or repeating pictures, as NVIDIA's code does.
+- A person who is lost (a cut, or walking out and back in) isn't looked for again. The frames are named, not repaired: the joints in them are made up.
+- Videos stored at a slant or with pixels that aren't square are refused.
 - `Tidy` is for a camera that stands still.
 - The skeleton tables (0.6 MB, from SOMA's Apache-2.0 body files) are made by Python. Whether to ship them or work them out on the user's Mac is open.
 - A build whose bones come out as a mirror image is refused; NVIDIA switches to another method. None of the 241 builds tried did.

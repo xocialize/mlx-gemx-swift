@@ -1,10 +1,21 @@
 import Accelerate
 import AVFoundation
 
+/// Pictures on a timeline of 30 a second, upright, in 8-bit BGRA. What the models read from: a video file, or for the checks pictures made elsewhere.
+public protocol Pictures {
+    var width: Int { get }
+    var height: Int { get }
+    var count: Int { get }
+    /// The pictures of `range`, in order.
+    func forward(_ range: Range<Int>, _ body: (Int, CVPixelBuffer) throws -> Void) throws
+    /// The same from the last to the first.
+    func backward(_ range: Range<Int>, _ body: (Int, CVPixelBuffer) throws -> Void) throws
+}
+
 /// A video on a timeline of 30 pictures a second, upright, as GEM-X wants it. NVIDIA's code writes such a file with ffmpeg
 /// first (gem/inference/video.py: `fps=30`, turned upright, compressed again); here the pictures are picked from the file itself.
 /// Every reading decodes afresh, so a minute of video is never held in memory.
-public final class VideoFile {
+public final class VideoFile: Pictures {
     public enum Problem: Error, CustomStringConvertible {
         case noVideo(String), tooLong(Double), empty, slanted, unreadable(String)
         public var description: String {

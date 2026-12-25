@@ -28,7 +28,7 @@ public struct Person: Sendable {
     static func area(_ b: [Double]) -> Double { (b[2] - b[0]) * (b[3] - b[1]) }
 
     /// Step 1's rule: start in the frame where the person is largest, and follow them both ways by their own points. One frame at a time, since each needs the last.
-    public static func follow(_ video: VideoFile, seen: [Int: [Double]], model: PointsModel, progress: (Int) -> Void = { _ in }) throws -> Person {
+    public static func follow(_ video: any Pictures, seen: [Int: [Double]], model: PointsModel, progress: (Int) -> Void = { _ in }) throws -> Person {
         guard let (start, box) = seen.min(by: { (-area($0.value), $0.key) < (-area($1.value), $1.key) }) else { throw Problem.nobody }
         let n = video.count, w = 3 * Joints.count
         var points = [Float](repeating: 0, count: n * w), done = 0
@@ -49,7 +49,7 @@ public struct Person: Sendable {
     }
 
     /// The points in squares that are given, for comparing with NVIDIA's detector.
-    public static func read(_ video: VideoFile, boxes: [Float], model: PointsModel, batch: Int = 4) throws -> Person {
+    public static func read(_ video: any Pictures, boxes: [Float], model: PointsModel, batch: Int = 4) throws -> Person {
         var points: [Float] = [], crops: [Float] = [], from = 0
         try video.forward(0 ..< video.count) { t, p in
             crops += CutOut.points(p, box: boxes[3 * t ..< 3 * t + 3])
@@ -59,7 +59,7 @@ public struct Person: Sendable {
     }
 
     /// The pose model's 1024 numbers a frame.
-    public func features(_ video: VideoFile, lens: Lens, model: PoseModel, batch: Int = 4, progress: (Int) -> Void = { _ in }) throws -> [Float] {
+    public func features(_ video: any Pictures, lens: Lens, model: PoseModel, batch: Int = 4, progress: (Int) -> Void = { _ in }) throws -> [Float] {
         let place = Conditions(frames: video.count, features: [], points: [], boxes: boxes, lens: lens).placement()
         var out: [Float] = [], crops: [Float] = [], from = 0
         try video.forward(0 ..< video.count) { t, p in
