@@ -58,3 +58,19 @@ func still(_ n: Int, hips: (Int) -> Vec3) -> BodyMotion { BodyMotion(turns: .ini
     let c = Conditions(frames: 1, features: [], points: p, boxes: [100, 100, 100], lens: Lens(focal: 1000, x: 100, y: 100)).observations()
     #expect(c[2] == 0.9 && c[0] == 1 && c[5] == 0 && c[8] == 0.9)
 }
+
+@Test func mirroringTwiceChangesNothing() {
+    #expect(Heatmaps.mirrored.count == 77 && Heatmaps.mirrored.indices.allSatisfy { Heatmaps.mirrored[Heatmaps.mirrored[$0]] == $0 })
+    #expect(Heatmaps.mirrored[9] == 10 && Heatmaps.mirrored[11] == 39 && Heatmaps.mirrored[71] == 76 && Heatmaps.mirrored[0] == 0)
+}
+
+@Test func aMapsPeakBecomesAPoint() {
+    // a square of 470 px round (500, 400): a cell is 7.5 px across and 470 / 63 px down
+    var maps = [Float](repeating: 0, count: 77 * 64 * 48)
+    func put(_ j: Int, _ x: Int, _ y: Int, _ v: Float) { maps[(j * 64 + y) * 48 + x] = v }
+    put(0, 20, 30, 0.9); put(0, 21, 30, 0.5); put(0, 20, 29, 0.4)  // leans right and up
+    put(1, 0, 63, 0.8); put(1, 1, 63, 0.7)  // in the corner: no quarter step
+    let p = Heatmaps.points(maps, boxes: [500, 400, 470])
+    #expect(abs(p[0] - (500 - 176.25 + 7.5 * 20.25)) < 1e-3 && abs(p[1] - (400 - 235 + 470 / 63 * 29.75)) < 1e-3 && p[2] == 0.9)
+    #expect(abs(p[3] - 323.75) < 1e-3 && abs(p[4] - 635) < 1e-3 && p[5] == 0.8)
+}

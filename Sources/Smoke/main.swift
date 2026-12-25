@@ -4,8 +4,13 @@
 //   network   the motion model, on the CPU (--gpu: on the graphics card)
 //   geometry  everything after it, fed NVIDIA's own network output, against NVIDIA's functions in 64 bits
 //   whole     saved inputs -> joints, all of it ours         rules     step 1's smoothing, path and height
+// The image models (Images.swift; results from Tools/images_ref.py in step3 beside it), on the graphics card (--cpu: on the CPU):
+//   convert-images   both checkpoints -> safetensors         stages    every stage of two frames, no limits
+//   parts            each part fed NVIDIA's own input        eight     step 1's eight frames, from cut-out to points and features
+//   clips            six whole clips, through to the joints flips     how many points move when the cut-outs are moved by 1e-7
 import Foundation
 import GEMXConvert
+import GEMXImages
 import GEMXMotion
 import GEMXNetwork
 import MLX
@@ -23,6 +28,8 @@ func check(_ what: String, _ value: Double, _ limit: Double, _ unit: String) {
     if !ok { failed.append(what) }
     print("\(ok ? "PASS" : "FAIL")  \(what): \(String(format: "%.6g", value)) \(unit) (limit \(String(format: "%g", limit)))")
 }
+
+func finish() -> Never { print(failed.isEmpty ? "ALL PASS" : "FAILED: \(failed.joined(separator: "; "))"); exit(failed.isEmpty ? 0 : 1) }
 
 struct Ref: @unchecked Sendable {
     let name: String, file: SafetensorsReader
@@ -81,6 +88,7 @@ if mode == "convert" {
     let w = root.deletingLastPathComponent().appending(path: "weights")
     print("tensors written:", try MotionConverter.convert(checkpoint: w.appending(path: "motion_native77_e774_s292175.ckpt"), statistics: w.appending(path: "motion_stats_raw.npz"), to: weights)); exit(0)
 }
+if mode == "convert-images" { try convertImages(); exit(0) }
 let extra: Set = ["long", "two", "one"]
 let refs = try FileManager.default.contentsOfDirectory(atPath: root.appending(path: "ref").path).filter { $0.hasSuffix(".safetensors") }.map { String($0.dropLast(12)) }
     .filter { !["fixed", "builds"].contains($0) }.sorted { (extra.contains($0) ? 1 : 0, $0) < (extra.contains($1) ? 1 : 0, $1) }.map { try Ref("ref/" + $0) }
@@ -90,6 +98,8 @@ let long = refs.filter { $0.frames > 120 }.count
 print("\(saved.count) saved runs and \(refs.count - saved.count) made from them; \(long) longer than 120 frames, \(refs.count - long) not")
 /// The clip's skeleton as NVIDIA's code built it
 func theirs(_ r: Ref) throws -> Skeleton { Skeleton(offsets: Array(try r.points("offsets").dropFirst()), orient: table.orient) }
+
+if ["stages", "parts", "eight", "clips", "flips"].contains(mode) { try images(mode); finish() }
 
 if mode == "skeleton" || mode == "all" {
     let clips = each(refs) { r -> Double in
@@ -192,4 +202,4 @@ if mode == "rules" || mode == "all" {
     if mode == "rules" { for (r, v) in zip(list, rows) { print(pad(r.name), String(format: "%5d  turns %.6f°  hips %.5f mm  T-pose %.5f mm  stray %.1e cm  tilt %.1e°", r.frames, v.turns, v.hips, v.pose, v.stray, v.tilt), v.same ? "" : "OTHER PATH") } }
     check("rules, turns", rows.map(\.turns).max()!, 0.01, "°"); check("rules, hips", rows.map(\.hips).max()!, 0.1, "mm"); check("rules, path choices that differ", Double(rows.filter { !$0.same }.count), 0, "of \(rows.count)")
 }
-print(failed.isEmpty ? "ALL PASS" : "FAILED: \(failed.joined(separator: "; "))"); exit(failed.isEmpty ? 0 : 1)
+finish()

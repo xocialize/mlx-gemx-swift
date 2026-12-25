@@ -16,6 +16,9 @@ public enum Tidy {
         public var stray: Double, usedOwnDistance: Bool
         /// The camera's tilt, degrees below level.
         public var tilt: Double
+
+        /// Where the 77 joints are in the room in one frame.
+        public func places(_ t: Int) -> [Vec3] { Tidy.places(turns[t], tPose).map { $0 + hips[t] } }
     }
 
     static let body = [0, 3, 4, 6, 12, 13, 14, 40, 41, 42, 67, 68, 69, 70, 72, 73, 74, 75]
