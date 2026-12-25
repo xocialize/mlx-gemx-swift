@@ -82,13 +82,13 @@ more (at most 8.8 px here).
 | Points read from NVIDIA's own maps | 0 px | 0 |
 
 The checks notice mistakes. Exact periods instead of the saved ones, the other model's norm constant, the first five tokens left unrounded, and an approximate GELU in the pose decoder each
-fail a limit in `parts`; left and right not swapped in the mirror image fails six limits in `clips` that pass or are far closer without it. Because `clips` can't meet the plan's limits, it also checks that the port
-is at most 1.5 times as far from NVIDIA's CPU as NVIDIA's graphics card is. I added that limit after seeing the results. It compares the worst value over all six clips, and for the joints both come from `getup`, so a fault that adds less than
-about 3 mm to another clip would pass it: `sit` alone is at 4.2 times, and the average at 1.4. The parts are the sharper check.
+fail a limit in `parts`; left and right not swapped in the mirror image fails four limits in `clips` that pass without it. Because `clips` can't meet the plan's limits, it also checks that the port
+is at most 1.5 times as far from NVIDIA's CPU as NVIDIA's graphics card is. I added that limit after seeing the results. It compares the worst value over all six clips, and for the joints both come from `getup`, so a fault that leaves
+another clip under about 9 mm would pass it: `sit` alone is at 4.2 times before the foot step (2.4 mm against 0.6), and the average at 1.4. The parts are the sharper check.
 
 Which points flip is chance, so the count varies. With the cut-outs moved by one part in ten million, three tries each: 58, 56 and 52 in Swift, 60, 63 and 59 in NVIDIA's code on the
 graphics card (`gemx-smoke flips`, `images_ref.py flips`). Over those tries the joints are
-off by 0.18 mm on average in Swift and 0.17 in NVIDIA's code. Single clips scatter more: `getup` is at 0.5 to 6.6 mm in Swift and 1.1 to 6.6 in NVIDIA's code. **One clip leans to one side:** `sit` came out at 2.4 to 2.5 mm in three of
+off by 0.18 mm on average in Swift and 0.17 in NVIDIA's code. Single clips scatter more: after step 1's rules `getup` is at 0.5 to 6.3 mm in Swift and 1.1 to 6.4 in NVIDIA's code. **One clip leans to one side:** `sit` came out at 2.5 mm in three of
 four Swift runs and 0.6 in the fourth, but at 0.5 to 0.6 in all four of NVIDIA's. The same Swift code gives both answers, so it is a near-level map again, but I can't say the odds are the same on both sides.
 
 On the CPU, `eight --cpu` gives 0 of 616 points flipped and the 2D-point encoder 57e-4 off.
